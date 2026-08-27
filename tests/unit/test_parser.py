@@ -27,7 +27,7 @@ def test_shape_round_trip(kind: ObjectKind, vertices: list[Point]) -> None:
     assert parsed.vertices == vertices
     if kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
         assert parsed.stroke_color == original.stroke_color
-        assert not parsed.fill_enabled
+        assert parsed.fill_enabled is (kind == ObjectKind.LINE_LOOP)
     else:
         assert parsed.fill_color == original.fill_color
 

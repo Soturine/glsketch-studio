@@ -172,7 +172,8 @@ def _parse_block(
                     primitive = None
                     current_vertices = []
             elif function == "glTranslatef" and len(args) >= 2:
-                translate_x, translate_y = _number(args[0]), _number(args[1])
+                translate_x += _number(args[0])
+                translate_y += _number(args[1])
             elif function == "glRotatef" and args:
                 rotation = _number(args[0])
             elif function == "glScalef" and len(args) >= 2:
@@ -214,7 +215,7 @@ def _parse_block(
         )
         return None, diagnostics, unsupported
     hinted = ObjectKind(type_hint) if type_hint in {item.value for item in ObjectKind} else None
-    line_kinds = {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
+    line_kinds = {ObjectKind.LINE, ObjectKind.LINE_STRIP}
     if hinted in line_kinds:
         fill_batch = None
         stroke_batch = batches[0]
@@ -229,11 +230,14 @@ def _parse_block(
         kind = hinted or _KINDS[primary[0]]
     geometry_batch = (
         stroke_batch
-        if hinted in {ObjectKind.POLYGON, ObjectKind.STAR} and stroke_batch
+        if hinted in {ObjectKind.POLYGON, ObjectKind.STAR, ObjectKind.LINE_LOOP} and stroke_batch
         else fill_batch or stroke_batch or batches[0]
     )
     vertices = list(geometry_batch[1])
-    if hinted in {ObjectKind.POLYGON, ObjectKind.STAR} and geometry_batch[0] == "GL_TRIANGLES":
+    if (
+        hinted in {ObjectKind.POLYGON, ObjectKind.STAR, ObjectKind.LINE_LOOP}
+        and geometry_batch[0] == "GL_TRIANGLES"
+    ):
         vertices = _triangle_boundary(vertices)
     if kind == ObjectKind.ELLIPSE and len(vertices) >= 3:
         vertices = vertices[1:]

@@ -84,15 +84,39 @@ class SceneObject:
         fill_color: Color | None = None,
     ) -> SceneObject:
         label = kind.value.replace("_", " ").title()
-        line_kind = kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
+        open_path = kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
+        metadata: dict[str, Any] = {}
+        if kind in {ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
+            metadata["closed"] = kind == ObjectKind.LINE_LOOP
         return cls(
             id=f"obj-{uuid4().hex[:12]}",
             name=name or label,
             kind=kind,
             vertices=list(vertices),
             fill_color=fill_color or Color(0.18, 0.55, 0.96),
-            fill_enabled=not line_kind,
+            fill_enabled=not open_path,
+            metadata=metadata,
         )
+
+    @property
+    def is_closed_path(self) -> bool:
+        if self.kind in {
+            ObjectKind.RECTANGLE,
+            ObjectKind.TRIANGLE,
+            ObjectKind.POLYGON,
+            ObjectKind.ELLIPSE,
+            ObjectKind.STAR,
+        }:
+            return True
+        return self.kind == ObjectKind.LINE_LOOP or bool(self.metadata.get("closed", False))
+
+    def set_closed_path(self, closed: bool) -> None:
+        if self.kind not in {ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
+            return
+        self.kind = ObjectKind.LINE_LOOP if closed else ObjectKind.LINE_STRIP
+        self.metadata["closed"] = closed
+        if not closed:
+            self.fill_enabled = False
 
     @classmethod
     def rectangle(cls, start: Point, end: Point, **kwargs: Any) -> SceneObject:

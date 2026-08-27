@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from glsketch.domain.geometry import is_convex, triangulate
 from glsketch.domain.objects import ObjectKind, Point, SceneObject
 from glsketch.domain.scene import Scene
+from glsketch.domain.transforms import center
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,12 +45,16 @@ def _object_lines(obj: SceneObject, prefer_integers: bool, markers: bool) -> lis
     lines: list[str] = []
     if markers:
         lines.append(f'# <glsketch-object id="{obj.id}" name="{obj.name}" type="{obj.kind.value}">')
-    if obj.rotation or obj.scale_x != 1.0 or obj.scale_y != 1.0:
+    transformed = obj.rotation or obj.scale_x != 1.0 or obj.scale_y != 1.0
+    if transformed:
+        pivot = center(obj.vertices)
         lines.append("glPushMatrix()")
+        lines.append(f"glTranslatef({_number(pivot.x)}, {_number(pivot.y)}, 0.0)")
         if obj.rotation:
             lines.append(f"glRotatef({_number(obj.rotation)}, 0.0, 0.0, 1.0)")
         if obj.scale_x != 1.0 or obj.scale_y != 1.0:
             lines.append(f"glScalef({_number(obj.scale_x)}, {_number(obj.scale_y)}, 1.0)")
+        lines.append(f"glTranslatef({_number(-pivot.x)}, {_number(-pivot.y)}, 0.0)")
     if obj.kind == ObjectKind.TEXT:
         color = obj.fill_color
         lines.append(f"glColor3f({_number(color.r)}, {_number(color.g)}, {_number(color.b)})")
@@ -60,11 +65,17 @@ def _object_lines(obj: SceneObject, prefer_integers: bool, markers: bool) -> lis
     else:
         primitive = _PRIMITIVES[obj.kind]
         vertices = obj.vertices
-        if obj.kind in {ObjectKind.POLYGON, ObjectKind.STAR} and not is_convex(vertices):
+        if obj.kind == ObjectKind.LINE_LOOP:
+            primitive = "GL_POLYGON"
+        if obj.kind in {
+            ObjectKind.POLYGON,
+            ObjectKind.STAR,
+            ObjectKind.LINE_LOOP,
+        } and not is_convex(vertices):
             primitive = "GL_TRIANGLES"
             vertices = [point for triangle in triangulate(vertices) for point in triangle]
             lines.append("# Polígono côncavo triangulado pelo GLSketch")
-        line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
+        line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
         if obj.fill_enabled and not line_kind:
             color = obj.fill_color
             lines.append(f"glColor3f({_number(color.r)}, {_number(color.g)}, {_number(color.b)})")
@@ -86,7 +97,7 @@ def _object_lines(obj: SceneObject, prefer_integers: bool, markers: bool) -> lis
             lines.append(f"glBegin({outline})")
             lines.extend(_vertex(point, prefer_integers) for point in obj.vertices)
             lines.append("glEnd()")
-    if obj.rotation or obj.scale_x != 1.0 or obj.scale_y != 1.0:
+    if transformed:
         lines.append("glPopMatrix()")
     if markers:
         lines.append("# </glsketch-object>")
