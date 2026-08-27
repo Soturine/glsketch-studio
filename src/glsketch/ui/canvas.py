@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import atan2, degrees, hypot
+from math import atan2, cos, degrees, hypot, pi, sin
 from pathlib import Path
 
 from OpenGL.GL import (
@@ -428,16 +428,26 @@ class OpenGLCanvas(QOpenGLWidget):
             glVertex2f(x, y)
         glEnd()
         size = self._pick_tolerance() * 0.55
-        if self._vertex_mode and len(selected) == 1:
-            handles = self._transformed_vertices(selected[0])
-        else:
-            handles = list(self._handle_points((left, right, bottom, top)).values())
-            rotation = self._rotation_handle((left, right, bottom, top))
-            glBegin(GL_LINES)
-            glVertex2f((left + right) / 2, top)
-            glVertex2f(rotation.x, rotation.y)
-            glEnd()
-            handles.append(rotation)
+        pivot = Point((left + right) / 2, (bottom + top) / 2)
+        rotation = self._rotation_handle((left, right, bottom, top))
+        glBegin(GL_LINES)
+        glVertex2f(pivot.x, top)
+        glVertex2f(rotation.x, rotation.y)
+        glVertex2f(pivot.x - size * 1.5, pivot.y)
+        glVertex2f(pivot.x + size * 1.5, pivot.y)
+        glVertex2f(pivot.x, pivot.y - size * 1.5)
+        glVertex2f(pivot.x, pivot.y + size * 1.5)
+        glEnd()
+        glBegin(GL_LINE_LOOP)
+        for index in range(16):
+            angle = index * 2 * pi / 16
+            glVertex2f(pivot.x + cos(angle) * size, pivot.y + sin(angle) * size)
+        glEnd()
+        handles = (
+            self._transformed_vertices(selected[0])
+            if self._vertex_mode and len(selected) == 1
+            else list(self._handle_points((left, right, bottom, top)).values())
+        )
         for point in handles:
             glBegin(GL_QUADS)
             glVertex2f(point.x - size, point.y - size)
@@ -445,6 +455,14 @@ class OpenGLCanvas(QOpenGLWidget):
             glVertex2f(point.x + size, point.y + size)
             glVertex2f(point.x - size, point.y + size)
             glEnd()
+        glBegin(GL_POLYGON)
+        for index in range(16):
+            angle = index * 2 * pi / 16
+            glVertex2f(
+                rotation.x + cos(angle) * size * 1.35,
+                rotation.y + sin(angle) * size * 1.35,
+            )
+        glEnd()
 
     def _transformed_vertices(self, obj: SceneObject) -> list[Point]:
         return transformed_vertices(obj)
@@ -633,7 +651,9 @@ class OpenGLCanvas(QOpenGLWidget):
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
-        handle = self._handle_at(point) if self._selected_ids and not self._vertex_mode else None
+        handle = self._handle_at(point) if self._selected_ids else None
+        if self._vertex_mode and handle != "rotation":
+            handle = None
         if handle == "rotation":
             box = self._selection_bounds()
             if box:

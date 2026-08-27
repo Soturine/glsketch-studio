@@ -199,3 +199,45 @@ def test_resize_shift_preserves_ratio_alt_uses_center_and_ctrl_disables_snap() -
     assert (right - left) / (top - bottom) == pytest.approx(2)
     assert right == pytest.approx(37.3)
     canvas.close()
+
+
+def test_rotation_remains_available_during_vertex_edit_as_one_history_step() -> None:
+    _app()
+    window = MainWindow()
+    rectangle = SceneObject.rectangle(Point(60, 20), Point(80, 30))
+    window.scene_model.objects = [rectangle]
+    window.canvas.set_model(window.scene_model)
+    window.canvas.resize(600, 600)
+    window.canvas.select_object(rectangle.id)
+    window.canvas.enter_vertex_mode()
+    box = window.canvas._selection_bounds()
+    assert box is not None
+    pivot = center(rectangle.vertices)
+    rotation = window.canvas._rotation_handle(box)
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    before = window.history._index
+    window.canvas.mousePressEvent(
+        PointerEvent(_screen(window.canvas, rotation), modifiers_value=ctrl)
+    )
+    window.canvas.mouseMoveEvent(
+        PointerEvent(
+            _screen(window.canvas, Point(pivot.x + 20, pivot.y)),
+            modifiers_value=ctrl,
+        )
+    )
+    window.canvas.mouseReleaseEvent(
+        PointerEvent(
+            _screen(window.canvas, Point(pivot.x + 20, pivot.y)),
+            modifiers_value=ctrl,
+        )
+    )
+    assert window.canvas._vertex_mode
+    assert rectangle.rotation == pytest.approx(-90)
+    assert center(transformed_vertices(rectangle)) == pytest.approx(pivot)
+    assert window.history._index == before + 1
+    assert "glRotatef(-90.0, 0.0, 0.0, 1.0)" in window.code.toPlainText()
+    parsed = parse_code(window.code.toPlainText())
+    assert parsed.valid and parsed.scene
+    assert parsed.scene.objects[0].rotation == pytest.approx(-90)
+    window.dirty = False
+    window.close()
