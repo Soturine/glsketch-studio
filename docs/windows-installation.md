@@ -14,7 +14,7 @@ install-windows.cmd
 
 Execute novamente `install-windows.cmd`. Se o ambiente estiver corrompido, renomeie `.venv` como backup e execute o instalador para criar outro ambiente; apague o backup somente depois de validar seus dados.
 
-Confira **Ajuda → Sobre o GLSketch Studio**: a janela informa versão 1.2.0, autoria Soturine, modo de execução, Python, Qt e renderer OpenGL.
+Confira **Ajuda → Sobre o GLSketch Studio**: a janela informa a versão instalada, autoria Soturine, modo de execução, Python, Qt e renderer OpenGL.
 
 ## Usuário final
 

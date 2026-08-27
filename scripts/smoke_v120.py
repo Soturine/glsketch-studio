@@ -4,13 +4,15 @@ import tempfile
 import traceback
 from pathlib import Path
 
+from OpenGL.GL import GL_NO_ERROR, glGetError
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QSurfaceFormat
+from PySide6.QtGui import QImage, QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
-from glsketch.domain import Point, SceneObject
+from glsketch.domain import Point, ReferenceImage, SceneObject
 from glsketch.persistence import load_project, save_project
 from glsketch.ui.main_window import MainWindow
+from glsketch.version import display_version
 
 
 def main() -> int:
@@ -25,7 +27,8 @@ def main() -> int:
     def validate() -> None:
         exit_code = 1
         try:
-            assert "GLSketch Studio v1.2.0" in window.windowTitle()
+            version = display_version()
+            assert f"GLSketch Studio v{version}" in window.windowTitle()
             assert not window.windowIcon().isNull()
             assert window.canvas.isValid()
             context = window.canvas.context()
@@ -52,15 +55,31 @@ def main() -> int:
             window._apply_code_edit()
             assert window.scene_model.to_dict() == stable
 
-            with tempfile.TemporaryDirectory(prefix="glsketch-v120-") as temporary:
+            with tempfile.TemporaryDirectory(prefix="glsketch-ui-smoke-") as temporary:
+                reference_path = Path(temporary) / "reference.png"
+                reference_image = QImage(16, 16, QImage.Format.Format_RGBA8888)
+                reference_image.fill(0xFFFFFFFF)
+                assert reference_image.save(str(reference_path))
+                window.scene_model.reference_images.append(
+                    ReferenceImage(str(reference_path), opacity=0.35, locked=True)
+                )
+                window._model_changed(rectangle.id)
+                frame = window.canvas.grabFramebuffer()
+                assert not frame.isNull()
+                hit = window.canvas._hit_test(Point(70, 25))
+                assert hit is window.scene_model.objects[0]
+                window.canvas.makeCurrent()
+                assert glGetError() == GL_NO_ERROR
+                window.canvas.doneCurrent()
+
                 target = Path(temporary) / "smoke.glsketch"
                 save_project(window.scene_model, target)
                 assert load_project(target).to_dict() == window.scene_model.to_dict()
 
             print(
                 "source_smoke=ok; canvas=OpenGLCanvas; context=valid; "
-                "version=1.2.0; icon=valid; vertex_rotate=ok; "
-                "sync=valid; invalid_scene=preserved; save_load=ok"
+                f"version={version}; icon=valid; vertex_rotate=ok; "
+                "sync=valid; invalid_scene=preserved; reference=state-isolated; save_load=ok"
             )
             exit_code = 0
         except Exception:

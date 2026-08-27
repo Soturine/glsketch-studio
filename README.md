@@ -4,7 +4,7 @@
   <img src="src/glsketch/resources/icons/glsketch.svg" width="96" alt="Raposa do GLSketch Studio">
 </p>
 
-**Desenhe visualmente ↔ gere e edite OpenGL.** O GLSketch Studio v1.2.0 combina a facilidade de um editor de desenho com código Python/PyOpenGL atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
+**Desenhe visualmente ↔ gere e edite OpenGL.** O GLSketch Studio v1.2.1 combina a facilidade de um editor de desenho com código Python/PyOpenGL atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
 
 ![GLSketch Studio com canvas OpenGL, ferramentas, propriedades, layers e código sincronizado](docs/assets/glsketch-studio.png)
 
@@ -28,7 +28,7 @@
 
 ### Sem instalar Python
 
-Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.2.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.2.0), extraia a pasta e abra `GLSketchStudio.exe`.
+Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.2.1](https://github.com/Soturine/glsketch-studio/releases/tag/v1.2.1), extraia a pasta e abra `GLSketchStudio.exe`.
 
 ### A partir do código-fonte
 

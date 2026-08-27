@@ -13,7 +13,7 @@ def test_development_runner_uses_editable_current_source() -> None:
 def test_package_version_is_v120() -> None:
     from glsketch import __version__
 
-    assert __version__ == "1.2.0"
+    assert __version__ == "1.2.1"
 
 
 def test_windows_packaging_includes_fox_icon_assets() -> None:

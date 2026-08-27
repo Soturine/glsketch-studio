@@ -2,6 +2,16 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e versionamento SemVer.
 
+## [1.2.1] - 2026-08-27
+
+### Fixed
+
+- Hit testing usa coordenadas reais antes do snap, tornando rotação, resize, vértices, seleção, Balde e Conta-gotas determinísticos com a grade ligada.
+- Cursor circular e clique nas quinas agora iniciam o mesmo gesto de rotação; `Shift` encaixa em 15°, `Esc` restaura o estado e o release cria um único undo.
+- Olho e cadeado das camadas são controles funcionais com zonas de clique próprias; visibilidade permanece no projeto e objetos ocultos deixam de renderizar e receber hit test.
+- Balde vetorial e Conta-gotas usam o alvo real sob o cursor e atualizam cena, código, histórico, cor atual e feedback HEX.
+- Texturas de referência ficam atrás e não interativas, com matriz/estado OpenGL isolados, cache por arquivo e descarte de texturas removidas.
+
 ## [1.2.0] - 2026-08-27
 
 ### Added
