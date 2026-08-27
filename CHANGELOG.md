@@ -2,6 +2,27 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e versionamento SemVer.
 
+## [1.1.0] - 2026-08-27
+
+### Added
+
+- Seleção automática e prioritária, marquee e multi-seleção com `Shift`.
+- Bounding box profissional com oito alças, rotação livre e snap angular de 15°.
+- Resize proporcional/central, nudge por teclado, giros, flips, alinhamento e distribuição.
+- Paths abertos/fechados, fechamento inteligente e balde de preenchimento vetorial.
+- Inspetor lateral, toolbar contextual, controles de layers, zoom visível e diálogo Sobre.
+
+### Changed
+
+- Rotação e escala usam o centro do objeto no canvas e no código OpenGL gerado.
+- `run-windows.cmd` garante instalação editável e executa imediatamente o `src` atual.
+- Um gesto contínuo de move/resize/rotação/vértice gera somente um checkpoint de undo.
+
+### Fixed
+
+- Clicar em objeto existente com ferramenta de forma ativa não cria geometria acidental.
+- `GL_LINE_LOOP` representa contorno; preenchimento fechado usa polígono ou triangulação.
+
 ## [1.0.0] - 2026-08-20
 
 ### Changed

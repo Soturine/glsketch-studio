@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "glsketch-studio"
-version = "1.0.0"
+version = "1.1.0"
 description = "Visual 2D editor with bidirectional Python/PyOpenGL code synchronization."
 readme = "README.md"
 requires-python = ">=3.12"
