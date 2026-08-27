@@ -22,6 +22,11 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e 
 - Girar durante vertex edit não encerra o modo e continua gerando apenas uma entrada de undo.
 - Título identifica projeto aberto e alterações não salvas sem executar subprocessos Git.
 
+### Known limitations
+
+- Tema escuro permanece preparado para uma versão futura; a v1.2.0 entrega o tema claro.
+- Python arbitrário continua preservado como texto e nunca é executado pelo parser AST seguro.
+
 ## [1.1.0] - 2026-08-27
 
 ### Added
