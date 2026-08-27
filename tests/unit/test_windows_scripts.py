@@ -13,4 +13,4 @@ def test_development_runner_uses_editable_current_source() -> None:
 def test_package_version_is_v110() -> None:
     from glsketch import __version__
 
-    assert __version__ == "1.1.0"
+    assert __version__ == "1.2.0"

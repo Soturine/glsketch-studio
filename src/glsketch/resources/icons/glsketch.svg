@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="GLSketch Studio fox">
+  <defs>
+    <linearGradient id="fur" x1="48" y1="32" x2="205" y2="222" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff9f2f"/>
+      <stop offset="1" stop-color="#e94d25"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#fur)" d="M31 32l65 30 32-15 32 15 65-30-17 84c8 71-34 105-80 121-46-16-88-50-80-121z"/>
+  <path fill="#172033" d="M31 32l69 78-52 6zm194 0l-69 78 52 6z" opacity=".92"/>
+  <path fill="#fff7ed" d="M62 113l66 101 66-101-43 29-23-25-23 25z"/>
+  <path fill="#172033" d="M79 116l37 12-30 13zm98 0l-37 12 30 13z"/>
+  <path fill="#172033" d="M113 190h30l-15 16z"/>
+  <path fill="none" stroke="#172033" stroke-width="8" stroke-linecap="round" d="M128 205v17"/>
+</svg>

@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import platform
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QTemporaryDir, QTimer
+from PySide6 import __version__ as pyside_version
+from PySide6.QtCore import QProcess, QSize, Qt, QTemporaryDir, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -19,6 +24,73 @@ from PySide6.QtWidgets import (
 
 from glsketch.codegen import ExportOptions
 from glsketch.domain.scene import ReferenceImage
+from glsketch.ui.branding import application_icon
+from glsketch.version import display_version, runtime_mode
+
+REPOSITORY_URL = "https://github.com/Soturine/glsketch-studio"
+
+
+class AboutDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Sobre o GLSketch Studio")
+        self.setWindowIcon(application_icon())
+        self.setMinimumWidth(430)
+
+        icon = QLabel()
+        icon.setAccessibleName("Ícone da raposa do GLSketch Studio")
+        icon.setPixmap(application_icon().pixmap(QSize(88, 88)))
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        title = QLabel("GLSketch Studio")
+        title.setObjectName("AboutTitle")
+        self.version_label = QLabel(f"Versão {display_version()}")
+        self.author_label = QLabel("Autor: Soturine")
+        description = QLabel(
+            "Editor visual OpenGL com sincronização\n"
+            "bidirecional desenho ↔ código."
+        )
+        description.setWordWrap(True)
+        runtime = QLabel(
+            "Renderer: QOpenGLWidget + PyOpenGL\n"
+            f"Python: {platform.python_version()}\n"
+            f"Qt/PySide6: {pyside_version}\n"
+            f"Modo: {runtime_mode()}\n\n"
+            "GitHub: Soturine/glsketch-studio"
+        )
+        runtime.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        details = QVBoxLayout()
+        details.addWidget(title)
+        details.addWidget(self.version_label)
+        details.addSpacing(6)
+        details.addWidget(description)
+        details.addWidget(self.author_label)
+        details.addSpacing(8)
+        details.addWidget(runtime)
+
+        body = QHBoxLayout()
+        body.addWidget(icon)
+        body.addLayout(details, 1)
+        repository = QPushButton("Abrir repositório")
+        repository.setAccessibleName("Abrir repositório do GLSketch Studio")
+        repository.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(REPOSITORY_URL)))
+        copy = QPushButton("Copiar versão")
+        copy.clicked.connect(
+            lambda: QApplication.clipboard().setText(f"GLSketch Studio v{display_version()}")
+        )
+        close = QPushButton("Fechar")
+        close.clicked.connect(self.accept)
+        buttons = QHBoxLayout()
+        buttons.addWidget(repository)
+        buttons.addWidget(copy)
+        buttons.addStretch(1)
+        buttons.addWidget(close)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(body)
+        layout.addSpacing(10)
+        layout.addLayout(buttons)
 
 
 class ReferenceDialog(QDialog):

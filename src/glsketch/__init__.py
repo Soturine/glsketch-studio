@@ -1,3 +1,5 @@
 """GLSketch Studio public package."""
 
-__version__ = "1.1.0"
+from glsketch.version import __version__
+
+__all__ = ["__version__"]

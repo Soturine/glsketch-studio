@@ -37,6 +37,8 @@ jobs:
       - run: >-
           python -m PyInstaller --noconfirm --clean --windowed
           --name GLSketchStudio --paths src
+          --icon src/glsketch/resources/icons/glsketch.ico
+          --add-data "src/glsketch/resources/icons;glsketch/resources/icons"
           src/glsketch/__main__.py
       - shell: pwsh
         run: tar.exe -a -c -f dist/GLSketchStudio-Windows-x64.zip -C dist/GLSketchStudio .

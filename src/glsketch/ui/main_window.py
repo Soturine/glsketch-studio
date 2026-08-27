@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import json
-import platform
 from pathlib import Path
 
-from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QShortcut
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -40,11 +38,13 @@ from glsketch.domain.transforms import bounds, center, flip_vertices, rotate_ver
 from glsketch.persistence import load_project, save_project
 from glsketch.sync import ChangeOrigin, SynchronizationController
 from glsketch.templates import TEMPLATE_NAMES, create_template
+from glsketch.ui.branding import application_icon
 from glsketch.ui.canvas import CanvasView
 from glsketch.ui.code_editor import CodeEditor
-from glsketch.ui.dialogs import ExportDialog, PreviewDialog, ReferenceDialog
+from glsketch.ui.dialogs import AboutDialog, ExportDialog, PreviewDialog, ReferenceDialog
 from glsketch.ui.theme import APP_STYLESHEET
 from glsketch.ui.tool_icons import tool_icon
+from glsketch.version import display_version
 
 
 class MainWindow(QMainWindow):
@@ -59,7 +59,7 @@ class MainWindow(QMainWindow):
         self._syncing_code = False
         self._tool_shortcuts: list[QShortcut] = []
         self._preview_dialogs: list[PreviewDialog] = []
-        self.setWindowTitle("GLSketch Studio — Projeto sem título")
+        self.setWindowIcon(application_icon())
         self.setMinimumSize(1100, 700)
         self.resize(1440, 900)
         self.setStyleSheet(APP_STYLESHEET)
@@ -233,6 +233,8 @@ class MainWindow(QMainWindow):
         right.setAccessibleName("Inspetor e código")
         right.addTab(properties_scroll, "Propriedades")
         right.addTab(code_panel, "Código")
+        right.setCurrentIndex(0)
+        self.inspector_tabs = right
 
         context_bar = QWidget()
         context_bar.setObjectName("ContextBar")
@@ -366,6 +368,9 @@ class MainWindow(QMainWindow):
             toolbar.addAction(self._actions[name])
         help_menu = self.menuBar().addMenu("&Ajuda")
         help_menu.addAction(self._action("Sobre o GLSketch Studio", self.about))
+        help_menu.addAction(self._action("Atalhos", self.open_shortcuts))
+        help_menu.addAction(self._action("Documentação", self.open_documentation))
+        help_menu.addAction(self._action("Repositório no GitHub", self.open_repository))
         for row, key in enumerate(
             ("V", "L", "R", "Q", "T", "E", "S", "F", "P", "I", "O", "X", "B")
         ):
@@ -460,7 +465,9 @@ class MainWindow(QMainWindow):
 
     def _update_title(self) -> None:
         name = self.project_path.name if self.project_path else "Projeto sem título"
-        self.setWindowTitle(f"GLSketch Studio — {name}{' *' if self.dirty else ''}")
+        self.setWindowTitle(
+            f"GLSketch Studio v{display_version()} — {name}{' *' if self.dirty else ''}"
+        )
 
     def _select_object(self, object_id: str) -> None:
         obj = self.scene_model.find(object_id)
@@ -841,17 +848,20 @@ class MainWindow(QMainWindow):
         self._model_changed()
 
     def about(self) -> None:
-        from glsketch import __version__
+        AboutDialog(self).exec()
 
-        QMessageBox.about(
-            self,
-            "Sobre o GLSketch Studio",
-            "GLSketch Studio\n"
-            f"Versão {__version__}\n"
-            "Renderer: QOpenGLWidget + PyOpenGL\n"
-            f"Python {platform.python_version()}\n"
-            f"Qt/PySide {pyside_version}\n"
-            "github.com/Soturine/glsketch-studio",
+    @staticmethod
+    def open_repository() -> None:
+        QDesktopServices.openUrl(QUrl("https://github.com/Soturine/glsketch-studio"))
+
+    @staticmethod
+    def open_documentation() -> None:
+        QDesktopServices.openUrl(QUrl("https://github.com/Soturine/glsketch-studio#readme"))
+
+    @staticmethod
+    def open_shortcuts() -> None:
+        QDesktopServices.openUrl(
+            QUrl("https://github.com/Soturine/glsketch-studio/blob/main/docs/shortcuts.md")
         )
 
     def toggle_grid(self) -> None:

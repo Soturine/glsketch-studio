@@ -16,7 +16,9 @@ def main() -> int:
         print('PySide6 não está instalado. Execute: pip install -e ".[dev]"', file=sys.stderr)
         return 2
 
+    from glsketch.ui.branding import application_icon, configure_windows_taskbar
     from glsketch.ui.main_window import MainWindow
+    from glsketch.version import display_version
 
     surface = QSurfaceFormat()
     surface.setVersion(2, 1)
@@ -24,9 +26,12 @@ def main() -> int:
     surface.setDepthBufferSize(24)
     surface.setSamples(4)
     QSurfaceFormat.setDefaultFormat(surface)
+    configure_windows_taskbar()
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("GLSketch Studio")
     app.setOrganizationName("Soturine")
+    app.setApplicationVersion(display_version())
+    app.setWindowIcon(application_icon())
     window = MainWindow()
     window.show()
     return app.exec()
