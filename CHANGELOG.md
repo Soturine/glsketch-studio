@@ -2,6 +2,31 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e versionamento SemVer.
 
+## [1.3.0] - 2026-08-27
+
+### Added
+
+- Modo Aula com exemplos editáveis de animação, teclado/mouse, duas viewports, texto bitmap, menus GLUT e 3D básico experimental.
+- Primitivas acadêmicas avançadas `GL_POINTS`, `GL_TRIANGLE_STRIP` e `GL_QUAD_STRIP` em **Inserir → Primitiva OpenGL**, com renderer, codegen e parser.
+- Sete fontes bitmap GLUT selecionáveis para objetos de texto, preservadas no round-trip.
+- Paleta de Fill/Stroke com cores rápidas, recentes e seletor personalizado.
+- Seção de Referências separada das camadas, com visibilidade, configuração e remoção.
+
+### Changed
+
+- Barra contextual usa rótulos compactos e desabilita controles geométricos quando não há seleção.
+- Painel de código informa “Código válido” de forma discreta e o Preview executa o código editável atual em subprocesso.
+- Camadas usam um delegate consistente com olho, swatch, nome e cadeado.
+
+### Security
+
+- Templates acadêmicos continuam analisados por AST; somente o Preview isolado pode executar o código editável.
+
+### Known limitations
+
+- O exemplo 3D é experimental e isolado; o canvas principal permanece exclusivamente 2D.
+- Iluminação OpenGL permanece no roadmap e não possui controles incompletos na interface.
+
 ## [1.2.1] - 2026-08-27
 
 ### Fixed

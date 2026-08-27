@@ -4,7 +4,7 @@
   <img src="src/glsketch/resources/icons/glsketch.svg" width="96" alt="Raposa do GLSketch Studio">
 </p>
 
-**Desenhe visualmente ↔ gere e edite OpenGL.** O GLSketch Studio v1.2.1 combina a facilidade de um editor de desenho com código Python/PyOpenGL atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
+**Desenhe visualmente ↔ gere e edite OpenGL.** O GLSketch Studio v1.3.0 combina a facilidade de um editor de desenho com código Python/PyOpenGL atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
 
 ![GLSketch Studio com canvas OpenGL, ferramentas, propriedades, layers e código sincronizado](docs/assets/glsketch-studio.png)
 
@@ -23,12 +23,14 @@
 - Exportação completa, função `Desenha()` ou seleção, com código limpo/marcado e coordenadas int/float.
 - Preview GLUT controlável em subprocesso isolado.
 - Layers, imagem de referência em textura OpenGL, undo/redo, clipboard e templates.
+- Modo Aula com animação, teclado/mouse, texto bitmap, menus GLUT, duas viewports e exemplo 3D experimental.
+- Paleta rápida com cores recentes e suporte às sete fontes bitmap GLUT na ferramenta Texto.
 
 ## Instalação mais fácil no Windows
 
 ### Sem instalar Python
 
-Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.2.1](https://github.com/Soturine/glsketch-studio/releases/tag/v1.2.1), extraia a pasta e abra `GLSketchStudio.exe`.
+Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.3.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.3.0), extraia a pasta e abra `GLSketchStudio.exe`.
 
 ### A partir do código-fonte
 
@@ -57,13 +59,19 @@ No Prompt de Comando, ative com `.venv\Scripts\activate.bat`. Em Linux/macOS, us
 
 Código temporariamente inválido mostra diagnóstico sem apagar a cena. O parser nunca usa `eval`/`exec`.
 
-Consulte [interação](docs/interaction.md), [UI/UX](docs/ui-ux.md), [instalação Windows](docs/windows-installation.md), [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
+Consulte [Modo Aula](docs/classroom-mode.md), [interação](docs/interaction.md), [UI/UX](docs/ui-ux.md), [instalação Windows](docs/windows-installation.md), [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
 
 ## Exemplos
 
 - [Casa básica](examples/casa/README.md)
 - [Formas básicas](examples/formas_basicas/README.md)
 - [Lagoinha-SP](examples/lagoinha_sp/README.md) — estrutura vazia, aguardando referência oficial confirmada.
+- [Bandeira animada](examples/bandeira_animada/README.md)
+- [Interação com teclado e mouse](examples/interacao_teclado_mouse/README.md)
+- [Duas viewports](examples/duas_viewports/README.md)
+- [Texto e coordenadas do mouse](examples/texto_mouse/README.md)
+- [Menu GLUT](examples/menu_glut/README.md)
+- [3D básico experimental](examples/3d_basico/README.md)
 
 ## Desenvolvimento
 

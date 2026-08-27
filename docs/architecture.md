@@ -23,3 +23,5 @@ A seleção pertence ao adapter do canvas e pode conter vários IDs; o Scene con
 Imagens de referência são carregadas por `QImage` apenas como dados de pixels e enviadas a texturas com `glTexImage2D`; não entram na geometria nem no código exportado.
 
 O pacote é separado em `domain`, `ui`, `codegen`, `parsing`, `persistence` e `commands`. Essa fronteira permite testar geometria e sincronização sem iniciar uma interface gráfica. Consulte [sincronização bidirecional](bidirectional-sync.md) e [subconjunto OpenGL](supported-opengl.md).
+
+O Modo Aula adiciona templates de código sobre a mesma fronteira segura: o editor carrega texto Legacy OpenGL, o parser AST reconhece blocos suportados e preserva callbacks externos, e o Preview executa somente em subprocesso. O exemplo 3D não altera nem duplica o Scene Model 2D.

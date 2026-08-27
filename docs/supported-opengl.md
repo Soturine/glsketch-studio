@@ -12,9 +12,12 @@ O canvas principal e o exportador compartilham o mesmo `Scene Model` e usam excl
 | `GL_LINE_STRIP` | Sim | Sim | Sim | Linha contínua |
 | `GL_LINE_LOOP` | Sim | Sim | Sim | Somente contorno fechado; não simula fill |
 | `GL_TRIANGLES` | Sim | Sim | Sim | Triângulos |
+| `GL_TRIANGLE_STRIP` | Sim | Sim | Sim | Primitiva avançada do Modo Aula |
 | `GL_TRIANGLE_FAN` | Sim | Sim | Sim | Elipses geradas pelo app |
 | `GL_QUADS` | Sim | Sim | Sim | Retângulos didáticos |
+| `GL_QUAD_STRIP` | Sim | Sim | Sim | Primitiva avançada do Modo Aula |
 | `GL_POLYGON` | Sim | Sim | Sim | Côncavos são triangulados |
+| `GL_POINTS` | Sim | Sim | Sim | Primitiva avançada do Modo Aula |
 | `glTranslatef` | N/A | Sim | Sim | Aplicada aos vértices importados |
 | `glRotatef` | Sim | Sim | Sim | Eixo Z ao redor do centro do objeto |
 | `glScalef` | Sim | Sim | Sim | Escala X/Y ao redor do centro |
@@ -25,3 +28,5 @@ Python ou OpenGL fora desse subconjunto nunca é executado pelo editor. Texto v�
 Imagens de referência usam `GL_TEXTURE_2D`/`glTexImage2D` somente no canvas. Elas nunca são incluídas na exportação de geometria.
 
 Formas amigáveis que não existem como primitivas nativas são decompostas: círculos/elipses usam `GL_TRIANGLE_FAN`, estrelas usam um polígono triangulado e bordas usam `GL_LINE_LOOP`.
+
+Timers, callbacks, menus, duas viewports e 3D são fornecidos como exemplos de código didático. Eles permanecem externos ao Scene Model 2D e são executados somente pelo Preview isolado.
