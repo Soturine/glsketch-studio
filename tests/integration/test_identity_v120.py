@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -22,6 +23,9 @@ def test_central_version_drives_title_and_dirty_state() -> None:
     window.dirty = True
     window._update_title()
     assert window.windowTitle().endswith("Projeto sem título *")
+    window.project_path = Path("bandeira.glsketch")
+    window._update_title()
+    assert window.windowTitle().endswith("bandeira.glsketch *")
     window.dirty = False
     window.close()
 
@@ -36,13 +40,13 @@ def test_about_shows_public_author_version_and_runtime() -> None:
     dialog.close()
 
 
-def test_fox_assets_and_properties_first_tab_are_available() -> None:
+def test_fox_assets_code_panel_and_advanced_properties_are_available() -> None:
     _app()
     assert icon_path().is_file()
     assert not application_icon().isNull()
     window = MainWindow()
-    assert window.inspector_tabs.tabText(0) == "Propriedades"
-    assert window.inspector_tabs.currentIndex() == 0
-    assert window.inspector_tabs.tabText(1) == "Código"
+    assert window.code_panel.isVisibleTo(window)
+    assert window.properties_dock.isHidden()
+    assert window.properties_dock.windowTitle() == "Propriedades avançadas"
     window.dirty = False
     window.close()

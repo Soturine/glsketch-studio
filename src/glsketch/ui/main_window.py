@@ -9,10 +9,10 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QColorDialog,
+    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QInputDialog,
@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
     QStyle,
-    QTabWidget,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -112,15 +111,19 @@ class MainWindow(QMainWindow):
             item.setIcon(tool_icon(value))
             item.setData(Qt.ItemDataRole.UserRole, value)
             item.setToolTip(f"{label} — atalho {shortcut}")
-            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            item.setSizeHint(QSize(0, 40))
             self._tool_rows[shortcut] = self.tools.count() - 1
-        self.tools.setViewMode(QListView.ViewMode.IconMode)
+        self.tools.setViewMode(QListView.ViewMode.ListMode)
         self.tools.setResizeMode(QListView.ResizeMode.Adjust)
         self.tools.setMovement(QListView.Movement.Static)
-        self.tools.setIconSize(QSize(38, 38))
-        self.tools.setGridSize(QSize(96, 72))
-        self.tools.setMinimumHeight(390)
-        self.tools.setSpacing(3)
+        self.tools.setIconSize(QSize(26, 26))
+        self.tools.setGridSize(QSize())
+        self.tools.setMinimumHeight(460)
+        self.tools.setMaximumHeight(470)
+        self.tools.setSpacing(1)
+        self.tools.setUniformItemSizes(True)
+        self.tools.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tools.setWordWrap(True)
         self.tools.setCurrentRow(0)
         self.tools.currentItemChanged.connect(
@@ -134,15 +137,10 @@ class MainWindow(QMainWindow):
         self.layers.itemDoubleClicked.connect(lambda _item: self.rename_selected())
         self.layers.model().rowsMoved.connect(self._layers_reordered)
         left = QWidget()
-        left.setMinimumWidth(260)
-        left.setMaximumWidth(330)
+        left.setMinimumWidth(230)
+        left.setMaximumWidth(290)
         left_layout = QVBoxLayout(left)
-        welcome = QLabel(
-            "1. Escolha uma forma.\n2. Arraste no canvas.\n3. Edite pelas alças ou pelo código."
-        )
-        welcome.setObjectName("WelcomeCard")
-        welcome.setWordWrap(True)
-        left_layout.addWidget(welcome)
+        left_layout.setContentsMargins(8, 8, 8, 8)
         tools_heading = QLabel("Ferramentas")
         tools_heading.setObjectName("SectionHeading")
         left_layout.addWidget(tools_heading)
@@ -194,17 +192,25 @@ class MainWindow(QMainWindow):
         self.locked_check = QCheckBox()
         self.fill_enabled_check = QCheckBox("Preenchida")
         self.stroke_enabled_check = QCheckBox("Com borda")
-        self.fill_button = QPushButton("■ #2E8CF5")
+        self.fill_button = QPushButton("Fill  ■")
         self.fill_button.setAccessibleName("Cor de preenchimento")
         self.fill_button.clicked.connect(self._choose_color)
-        self.stroke_button = QPushButton("■ #141F2E")
+        self.stroke_button = QPushButton("Stroke  ■")
         self.stroke_button.setAccessibleName("Cor do contorno")
         self.stroke_button.clicked.connect(self._choose_stroke_color)
         self.stroke_width_spin = self._spin(0.1, 100, 1.0)
-        self.vertices_button = QPushButton("Editar vértices…")
+        self.vertices_button = QPushButton("Vértices")
+        self.vertices_button.setToolTip("Editar vértices da forma selecionada")
         self.vertices_button.clicked.connect(self.edit_vertices)
         self.path_button = QPushButton("Abrir / fechar caminho")
         self.path_button.clicked.connect(self.toggle_path)
+        self.keep_tool_check = QCheckBox("Manter ferramenta")
+        self.keep_tool_check.setToolTip(
+            "Criar várias formas sem voltar automaticamente à seleção"
+        )
+        self.keep_tool_check.toggled.connect(
+            lambda checked: setattr(self.canvas, "_keep_tool_active", checked)
+        )
         self.name_edit.editingFinished.connect(self._apply_properties)
         for control in (
             self.x_spin,
@@ -226,33 +232,18 @@ class MainWindow(QMainWindow):
         properties_layout.setContentsMargins(8, 8, 8, 8)
         properties_layout.setSpacing(8)
 
-        transform_group = QGroupBox("TRANSFORMAR")
-        transform = QGridLayout(transform_group)
-        for row, (left_label, left_control, right_label, right_control) in enumerate(
-            (
-                ("X", self.x_spin, "Y", self.y_spin),
-                ("Largura", self.width_spin, "Altura", self.height_spin),
-                ("Rotação", self.rotation_spin, "", None),
-                ("Escala X", self.scale_x_spin, "Escala Y", self.scale_y_spin),
-            )
-        ):
-            transform.addWidget(QLabel(left_label), row * 2, 0)
-            transform.addWidget(left_control, row * 2 + 1, 0)
-            if right_control is not None:
-                transform.addWidget(QLabel(right_label), row * 2, 1)
-                transform.addWidget(right_control, row * 2 + 1, 1)
+        transform_group = QGroupBox("TRANSFORMAR AVANÇADO")
+        transform = QFormLayout(transform_group)
+        transform.addRow("Escala X", self.scale_x_spin)
+        transform.addRow("Escala Y", self.scale_y_spin)
 
         appearance_group = QGroupBox("APARÊNCIA")
         appearance = QFormLayout(appearance_group)
-        appearance.addRow("Fill", self.fill_button)
-        appearance.addRow("", self.fill_enabled_check)
-        appearance.addRow("Stroke", self.stroke_button)
-        appearance.addRow("", self.stroke_enabled_check)
-        appearance.addRow("Espessura", self.stroke_width_spin)
+        appearance.addRow("Preenchimento", self.fill_enabled_check)
+        appearance.addRow("Borda", self.stroke_enabled_check)
 
         geometry_group = QGroupBox("GEOMETRIA")
         geometry = QVBoxLayout(geometry_group)
-        geometry.addWidget(self.vertices_button)
         geometry.addWidget(self.path_button)
 
         object_group = QGroupBox("OBJETO")
@@ -260,6 +251,7 @@ class MainWindow(QMainWindow):
         object_form.addRow("Nome", self.name_edit)
         object_form.addRow("Visível", self.visible_check)
         object_form.addRow("Bloqueado", self.locked_check)
+        object_form.addRow("Criação", self.keep_tool_check)
 
         for group in (transform_group, appearance_group, geometry_group, object_group):
             properties_layout.addWidget(group)
@@ -269,65 +261,51 @@ class MainWindow(QMainWindow):
         properties_scroll.setWidgetResizable(True)
         properties_scroll.setWidget(self.properties)
         code_panel = QWidget()
+        code_panel.setMinimumWidth(320)
+        code_panel.setMaximumWidth(430)
+        code_panel.setObjectName("CodePanel")
         code_layout = QVBoxLayout(code_panel)
-        code_layout.addWidget(QLabel("Código OpenGL — gerado em tempo real"))
+        code_layout.setContentsMargins(8, 8, 8, 8)
+        code_heading = QLabel("Código OpenGL")
+        code_heading.setObjectName("PanelTitle")
+        code_layout.addWidget(code_heading)
         code_layout.addWidget(self.code, 1)
-        code_layout.addWidget(QLabel("Problemas"))
         code_layout.addWidget(self.diagnostics)
-        right = QTabWidget()
-        right.setMinimumWidth(300)
-        right.setMaximumWidth(390)
-        right.setAccessibleName("Inspetor e código")
-        right.addTab(properties_scroll, "Propriedades")
-        right.addTab(code_panel, "Código")
-        right.setCurrentIndex(0)
-        self.inspector_tabs = right
+        self.code_panel = code_panel
 
         context_bar = QWidget()
         context_bar.setObjectName("ContextBar")
         context_layout = QHBoxLayout(context_bar)
         context_layout.setContentsMargins(8, 4, 8, 4)
-        for text, tooltip, slot in (
-            ("▦", "Alternar grade", self.toggle_grid),
-            ("⌗", "Alternar snap à grade", self.toggle_snap),
-            (
-                "−",
-                "Diminuir zoom",
-                lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 / 1.2),
-            ),
-            ("100%", "Restaurar zoom para 100%", self.canvas.set_zoom_100),
-            (
-                "+",
-                "Aumentar zoom",
-                lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 * 1.2),
-            ),
+        for label, control in (
+            ("X", self.x_spin),
+            ("Y", self.y_spin),
+            ("Largura", self.width_spin),
+            ("Altura", self.height_spin),
+            ("Rotação", self.rotation_spin),
         ):
-            button = QPushButton(text)
-            button.setToolTip(tooltip)
-            button.clicked.connect(slot)
-            context_layout.addWidget(button)
-        rotate_button = QToolButton()
-        rotate_button.setText("Girar ▾")
-        rotate_button.setToolTip("Girar ou espelhar a seleção")
-        rotate_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        rotate_menu = QMenu(rotate_button)
-        for text, slot in (
-            ("90° para a direita", lambda: self.rotate_selected(90)),
-            ("90° para a esquerda", lambda: self.rotate_selected(-90)),
-            ("180°", lambda: self.rotate_selected(180)),
-            ("Espelhar horizontalmente", lambda: self.flip_selected(True)),
-            ("Espelhar verticalmente", lambda: self.flip_selected(False)),
-        ):
-            rotate_menu.addAction(text, slot)
-        rotate_button.setMenu(rotate_menu)
-        context_layout.addWidget(rotate_button)
+            quick = QWidget()
+            quick_layout = QHBoxLayout(quick)
+            quick_layout.setContentsMargins(0, 0, 0, 0)
+            quick_layout.setSpacing(4)
+            quick_layout.addWidget(QLabel(label))
+            control.setFixedWidth(78)
+            quick_layout.addWidget(control)
+            context_layout.addWidget(quick)
+        self.fill_button.setFixedWidth(64)
+        self.stroke_button.setFixedWidth(78)
+        self.stroke_width_spin.setFixedWidth(62)
+        self.vertices_button.setFixedWidth(72)
+        context_layout.addWidget(self.fill_button)
+        context_layout.addWidget(self.stroke_button)
+        context_layout.addWidget(self.stroke_width_spin)
+        context_layout.addWidget(self.vertices_button)
+        more_button = QToolButton()
+        more_button.setText("⋮")
+        more_button.setToolTip("Abrir propriedades avançadas")
+        more_button.clicked.connect(lambda: self.properties_dock.show())
+        context_layout.addWidget(more_button)
         context_layout.addStretch(1)
-        keep_tool = QCheckBox("Manter ferramenta")
-        keep_tool.setToolTip("Criar várias formas sem voltar automaticamente à seleção")
-        keep_tool.toggled.connect(
-            lambda checked: setattr(self.canvas, "_keep_tool_active", checked)
-        )
-        context_layout.addWidget(keep_tool)
         center = QWidget()
         center_layout = QVBoxLayout(center)
         center_layout.setContentsMargins(0, 0, 0, 0)
@@ -336,9 +314,14 @@ class MainWindow(QMainWindow):
         root = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(left)
         root.addWidget(center)
-        root.addWidget(right)
-        root.setSizes([320, 800, 350])
+        root.addWidget(code_panel)
+        root.setSizes([250, 850, 350])
         self.setCentralWidget(root)
+        self.properties_dock = QDockWidget("Propriedades avançadas", self)
+        self.properties_dock.setObjectName("AdvancedPropertiesDock")
+        self.properties_dock.setWidget(properties_scroll)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
+        self.properties_dock.hide()
 
     @staticmethod
     def _spin(minimum: float = -10000, maximum: float = 10000, value: float = 0) -> QDoubleSpinBox:
@@ -419,38 +402,92 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self._action("Zoom 100%", self.canvas.set_zoom_100, "Ctrl+1"))
         view_menu.addAction(self._action("Alternar grade", self.toggle_grid))
         view_menu.addAction(self._action("Alternar snap", self.toggle_snap))
+        view_menu.addSeparator()
+        self.properties_dock.toggleViewAction().setText("Propriedades avançadas")
+        view_menu.addAction(self.properties_dock.toggleViewAction())
+        grade_action = self._action("Grade", self.toggle_grid)
+        snap_action = self._action("Snap", self.toggle_snap)
         toolbar = QToolBar("Principal")
         toolbar.setMovable(False)
         toolbar.setIconSize(QSize(22, 22))
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
-        brand = QWidget()
-        brand_layout = QHBoxLayout(brand)
-        brand_layout.setContentsMargins(2, 0, 10, 0)
-        brand_icon = QLabel()
-        brand_icon.setPixmap(application_icon().pixmap(QSize(24, 24)))
-        brand_icon.setAccessibleName("Raposa GLSketch Studio")
-        brand_layout.addWidget(brand_icon)
-        brand_label = QLabel(f"GLSketch v{display_version()}")
-        brand_label.setObjectName("BrandBadge")
-        brand_layout.addWidget(brand_label)
-        toolbar.addWidget(brand)
-        toolbar.addSeparator()
         action_icons = {
             "Novo": QStyle.StandardPixmap.SP_FileIcon,
             "Abrir…": QStyle.StandardPixmap.SP_DialogOpenButton,
             "Salvar": QStyle.StandardPixmap.SP_DialogSaveButton,
+            "Desfazer": QStyle.StandardPixmap.SP_ArrowBack,
+            "Refazer": QStyle.StandardPixmap.SP_ArrowForward,
             "Exportar Python…": QStyle.StandardPixmap.SP_ArrowDown,
             "Preview OpenGL": QStyle.StandardPixmap.SP_MediaPlay,
         }
         for name, standard_icon in action_icons.items():
             self._actions[name].setIcon(self.style().standardIcon(standard_icon))
-        for name in ("Novo", "Abrir…", "Salvar", "Exportar Python…", "Preview OpenGL"):
+        for name in ("Novo", "Abrir…", "Salvar"):
             toolbar.addAction(self._actions[name])
+        toolbar.addSeparator()
+        toolbar.addAction(self._actions["Desfazer"])
+        toolbar.addAction(self._actions["Refazer"])
+        toolbar.addSeparator()
+        toolbar.addAction(grade_action)
+        toolbar.addAction(snap_action)
+        toolbar.addSeparator()
+        zoom_controls = QWidget()
+        zoom_layout = QHBoxLayout(zoom_controls)
+        zoom_layout.setContentsMargins(0, 0, 0, 0)
+        for text, tooltip, slot in (
+            (
+                "−",
+                "Diminuir zoom",
+                lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 / 1.2),
+            ),
+            ("100%", "Zoom 100%", self.canvas.set_zoom_100),
+            (
+                "+",
+                "Aumentar zoom",
+                lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 * 1.2),
+            ),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(tooltip)
+            button.clicked.connect(slot)
+            zoom_layout.addWidget(button)
+        toolbar.addWidget(zoom_controls)
+        rotate_button = QToolButton()
+        rotate_button.setText("Girar ▾")
+        rotate_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        rotate_menu = QMenu(rotate_button)
+        for text, slot in (
+            ("90° para a direita", lambda: self.rotate_selected(90)),
+            ("90° para a esquerda", lambda: self.rotate_selected(-90)),
+            ("180°", lambda: self.rotate_selected(180)),
+        ):
+            rotate_menu.addAction(text, slot)
+        rotate_button.setMenu(rotate_menu)
+        toolbar.addWidget(rotate_button)
+        mirror_button = QToolButton()
+        mirror_button.setText("Espelhar ▾")
+        mirror_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        mirror_menu = QMenu(mirror_button)
+        mirror_menu.addAction("Horizontalmente", lambda: self.flip_selected(True))
+        mirror_menu.addAction("Verticalmente", lambda: self.flip_selected(False))
+        mirror_button.setMenu(mirror_menu)
+        toolbar.addWidget(mirror_button)
         help_menu = self.menuBar().addMenu("&Ajuda")
         help_menu.addAction(self._action("Sobre o GLSketch Studio", self.about))
         help_menu.addAction(self._action("Atalhos", self.open_shortcuts))
         help_menu.addAction(self._action("Documentação", self.open_documentation))
         help_menu.addAction(self._action("Repositório no GitHub", self.open_repository))
+        identity = QWidget()
+        identity_layout = QHBoxLayout(identity)
+        identity_layout.setContentsMargins(8, 0, 10, 0)
+        identity_icon = QLabel()
+        identity_icon.setPixmap(application_icon().pixmap(QSize(18, 18)))
+        identity_layout.addWidget(identity_icon)
+        identity_name = QLabel("Soturine")
+        identity_name.setObjectName("BrandBadge")
+        identity_layout.addWidget(identity_name)
+        self.menuBar().setCornerWidget(identity, Qt.Corner.TopRightCorner)
         for key, row in self._tool_rows.items():
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda row=row: self.tools.setCurrentRow(row))
@@ -625,7 +662,9 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _set_color_button(button: QPushButton, color: Color) -> None:
         value = color.to_hex()
-        button.setText(f"■  {value}")
+        prefix = "Fill" if "preenchimento" in button.accessibleName().lower() else "Stroke"
+        button.setText(f"{prefix}  ■")
+        button.setToolTip(f"{prefix}: {value} — clique para alterar")
         button.setStyleSheet(f"color: {value}; font-weight: 700;")
 
     def toggle_selected_visibility(self) -> None:

@@ -7,6 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QGroupBox
 
 from glsketch.domain import ObjectKind, Point, SceneObject
+from glsketch.parsing import parse_code
 from glsketch.ui.main_window import MainWindow
 
 
@@ -20,9 +21,9 @@ def test_properties_are_grouped_and_color_swatches_show_hex_values() -> None:
     rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 20))
     window._add_object(rectangle)
     sections = {group.title() for group in window.properties.findChildren(QGroupBox)}
-    assert sections == {"TRANSFORMAR", "APARÊNCIA", "GEOMETRIA", "OBJETO"}
-    assert rectangle.fill_color.to_hex() in window.fill_button.text()
-    assert rectangle.stroke_color.to_hex() in window.stroke_button.text()
+    assert sections == {"TRANSFORMAR AVANÇADO", "APARÊNCIA", "GEOMETRIA", "OBJETO"}
+    assert rectangle.fill_color.to_hex() in window.fill_button.toolTip()
+    assert rectangle.stroke_color.to_hex() in window.stroke_button.toolTip()
     window.dirty = False
     window.close()
 
@@ -78,5 +79,26 @@ def test_layout_preserves_a_dominant_canvas_at_supported_sizes(size: tuple[int, 
     QApplication.processEvents()
     assert window.canvas.width() >= window.tools.width() * 2
     assert window.canvas.height() >= 500
+    window.dirty = False
+    window.close()
+
+
+def test_properties_rotation_updates_code_and_round_trips_back_to_scene() -> None:
+    window = _window()
+    rectangle = SceneObject.rectangle(Point(60, 20), Point(80, 30))
+    window._add_object(rectangle)
+    window.rotation_spin.setValue(37)
+    window.stroke_width_spin.setValue(2.5)
+    window._apply_properties()
+    code = window.code.toPlainText()
+    assert "glRotatef(37.0, 0.0, 0.0, 1.0)" in code
+    assert "glLineWidth(2.5)" in code
+    parsed = parse_code(code)
+    assert parsed.valid and parsed.scene
+    assert parsed.scene.objects[0].rotation == pytest.approx(37)
+    edited = code.replace("glRotatef(37.0", "glRotatef(52.0", 1)
+    window.code.setPlainText(edited)
+    window._apply_code_edit()
+    assert window.scene_model.objects[0].rotation == pytest.approx(52)
     window.dirty = False
     window.close()

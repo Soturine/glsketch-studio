@@ -31,6 +31,10 @@ QLabel#WelcomeCard {
 QLabel#SectionHeading { color: #475569; font-weight: 700; padding: 6px 2px 2px 2px; }
 QLabel#AboutTitle { color: #172033; font-size: 22px; font-weight: 700; }
 QLabel#BrandBadge { color: #172033; font-weight: 700; padding-right: 6px; }
+QLabel#PanelTitle { color: #172033; font-size: 13px; font-weight: 700; padding: 3px; }
+QWidget#CodePanel { background: #ffffff; border-left: 1px solid #d8dee9; }
+QDockWidget { color: #172033; font-weight: 600; }
+QDockWidget::title { background: #f8fafc; padding: 8px; border-bottom: 1px solid #d8dee9; }
 QGroupBox {
     background: #ffffff; border: 1px solid #dbe2ea; border-radius: 8px;
     margin-top: 12px; padding: 10px 8px 8px 8px; font-weight: 600; color: #475569;
@@ -40,5 +44,5 @@ QTabWidget::pane { background: #f8fafc; border: 1px solid #d8dee9; }
 QTabBar::tab { background: #e8edf4; padding: 8px 14px; border: 1px solid #d8dee9; }
 QTabBar::tab:selected { background: #ffffff; color: #1d4ed8; font-weight: 600; }
 QWidget#ContextBar { background: #ffffff; border-bottom: 1px solid #d8dee9; }
-QStatusBar { background: #172033; color: #ffffff; }
+QStatusBar { background: #ffffff; color: #475569; border-top: 1px solid #d8dee9; }
 """
