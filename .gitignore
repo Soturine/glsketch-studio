@@ -206,6 +206,7 @@ tempCodeRunnerFile.py
 
 # Ruff stuff:
 .ruff_cache/
+glsketch-preview-*/
 
 # PyPI configuration file
 .pypirc
