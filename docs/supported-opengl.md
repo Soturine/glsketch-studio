@@ -1,6 +1,6 @@
 # Subconjunto OpenGL suportado
 
-Todos os elementos geométricos visíveis do canvas, incluindo grid, objetos, bounding box, oito handles, alça circular, pivô e vértices, são desenhados pelo `OpenGLCanvas` com PyOpenGL. Qt desenha somente o chrome da aplicação e seus ícones de interface.
+Todos os elementos geométricos visíveis do canvas, incluindo grid, objetos, bounding box, oito handles, indicador transitório de rotação, pivô transitório e vértices, são desenhados pelo `OpenGLCanvas` com PyOpenGL. Qt desenha somente o chrome da aplicação e seus ícones de interface.
 
 O canvas principal e o exportador compartilham o mesmo `Scene Model` e usam exclusivamente PyOpenGL. PySide6 fornece o contexto por `QOpenGLWidget`, mas não renderiza as formas. Não são usados Pygame, Turtle, QGraphics, Matplotlib, Cairo, ModernGL ou outro motor gráfico.
 

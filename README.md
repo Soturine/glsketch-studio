@@ -50,7 +50,7 @@ No Prompt de Comando, ative com `.venv\Scripts\activate.bat`. Em Linux/macOS, us
 ## Uso
 
 1. Escolha uma forma e arraste; a criação seleciona o objeto e retorna à ferramenta Seleção.
-2. Arraste dentro para mover, use qualquer uma das oito alças para redimensionar ou a alça circular para girar. O pivô permanece visível também durante a edição de vértices.
+2. Arraste dentro para mover e use qualquer uma das oito alças para redimensionar. Para girar, aproxime o cursor do lado externo de uma quina até aparecer a seta circular; o pivô surge somente durante o gesto.
 3. Escolha preenchimento/borda e cores nas propriedades.
 4. Veja o código à direita; altere `glColor3f`, `glVertex2f` ou transformações para atualizar o desenho.
 5. Salve `.glsketch`, exporte `.py` ou abra o Preview OpenGL.

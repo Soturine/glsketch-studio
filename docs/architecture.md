@@ -16,6 +16,8 @@ PySide6 organiza janela, menus, editor, propriedades e layers. O canvas usa `ini
 
 Transformações usam o centro dos bounds como pivô. O renderer e o gerador emitem a sequência `translate(center) → rotate/scale → translate(-center)`, enquanto o parser reconhece o par de translações sem deslocar a geometria. Cada gesto altera o Scene Model continuamente, mas só cria um checkpoint ao soltar o ponteiro.
 
+A interação de rotação é descoberta por zonas externas às quatro quinas do bounding box. O cursor circular é Qt, mas o arco de indicação e o pivô transitório são overlays OpenGL; nenhum controle geométrico persistente é desenhado pelo chrome da aplicação.
+
 A seleção pertence ao adapter do canvas e pode conter vários IDs; o Scene continua sendo a fonte de verdade. Paths fechados usam `GL_TRIANGLES`/`GL_POLYGON` para o interior e `GL_LINE_LOOP` somente para a borda.
 
 Imagens de referência são carregadas por `QImage` apenas como dados de pixels e enviadas a texturas com `glTexImage2D`; não entram na geometria nem no código exportado.

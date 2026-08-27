@@ -7,13 +7,13 @@ O GLSketch usa um tema claro consistente inspirado na simplicidade de editores d
 - A toolbox agrupa navegação, formas, desenho e edição em ordem de uso.
 - O canvas é a região dominante e os splitters permitem ajustar as laterais.
 - O **Código OpenGL** permanece visível à direita, como parte central do fluxo educacional.
-- Posição, tamanho, rotação, cores, espessura e vértices ficam na faixa contextual; opções menos frequentes ficam em **Exibir → Propriedades avançadas**.
+- Posição, tamanho, rotação, cores, espessura e vértices ficam na faixa contextual; opções menos frequentes ficam na aba **Propriedades** do painel direito.
 - A toolbar contextual reúne grade, snap, zoom e transformações.
 - Layers comunicam visibilidade e lock por símbolo, texto acessível e tooltip, além de reorder, rename, duplicate e delete.
 
 ## Feedback
 
-Objetos selecionados exibem oito handles, alça circular e pivô. Cursores distinguem mover, resize, desenho e pan; status e tooltips não dependem apenas de cor. Um drag contínuo continua sendo uma única operação de undo.
+Objetos selecionados exibem oito handles. As zonas externas das quinas usam cursor circular e o pivô só aparece durante a rotação. Cursores distinguem mover, resize, desenho e pan; status e tooltips não dependem apenas de cor. Um drag contínuo continua sendo uma única operação de undo.
 
 ## Branding
 

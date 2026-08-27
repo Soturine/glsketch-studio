@@ -1,6 +1,6 @@
 # Sincronização bidirecional
 
-Na v1.2.0, propriedades numéricas, rotação pela alça normal ou em vertex mode e estilos continuam seguindo `Canvas → Scene → Code`. Alterações suportadas em `glColor3f`, `glVertex*`, `glRotatef` e transformações seguem `Code → Parser AST → Scene → Canvas`.
+Na v1.2.0, propriedades numéricas, rotação pelas zonas externas das quinas ou em vertex mode e estilos continuam seguindo `Canvas → Scene → Code`. Alterações suportadas em `glColor3f`, `glVertex*`, `glRotatef` e transformações seguem `Code → Parser AST → Scene → Canvas`.
 
 O `SynchronizationController` coordena quatro origens (`CANVAS`, `CODE`, `PROPERTIES`, `LOAD`) e mantém uma cópia da última cena válida. Alterações do canvas atualizam somente blocos identificados no texto; alterações do editor passam por `ast.parse` após debounce de 350 ms.
 

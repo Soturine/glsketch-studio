@@ -9,17 +9,20 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e 
 - Identidade visual original com ícone de raposa em SVG, PNG e ICO.
 - Versão centralizada no título, About e packaging; About apresenta autoria Soturine e runtime.
 - Ferramentas Mão, Zoom e Conta-gotas vetorial com ícones e tooltips.
-- Pivô visual e rotação da forma inteira disponíveis durante a edição de vértices.
+- Rotação livre por cursor circular nas quinas externas, inclusive durante a edição de vértices.
 
 ### Changed
 
-- Código OpenGL permanece visível à direita; propriedades frequentes ficam na faixa sobre o canvas e as avançadas em dock opcional.
+- Código OpenGL permanece visível à direita em abas com as propriedades avançadas; propriedades frequentes ficam na faixa sobre o canvas.
 - Toolbox vertical, toolbar contextual, swatches e layers receberam hierarquia visual e ações mais claras.
+- Preview OpenGL, Grade, Snap, Girar e Espelhar receberam ícones próprios e estados visíveis.
 - PyInstaller inclui os assets e aplica o ícone ao executável e à taskbar do Windows.
 
 ### Fixed
 
 - Girar durante vertex edit não encerra o modo e continua gerando apenas uma entrada de undo.
+- Pivô deixou de aparecer permanentemente; agora surge somente durante o gesto de rotação.
+- Balde aplica preenchimento em formas fechadas e Conta-gotas separa fill (clique esquerdo) de stroke (clique direito), ambos com feedback.
 - Título identifica projeto aberto e alterações não salvas sem executar subprocessos Git.
 
 ### Known limitations
