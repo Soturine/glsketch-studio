@@ -94,6 +94,17 @@ def tool_icon(name: str, size: int = 40) -> QIcon:
         painter.drawLine(QPointF(8, 8), QPointF(32, 8))
         painter.drawLine(QPointF(20, 8), QPointF(20, 33))
         painter.drawLine(QPointF(14, 33), QPointF(26, 33))
+    elif name == "bucket":
+        painter.save()
+        painter.translate(19, 19)
+        painter.rotate(-35)
+        painter.setBrush(BLUE_SOFT)
+        painter.drawRoundedRect(QRectF(-10, -10, 20, 20), 3, 3)
+        painter.restore()
+        painter.setPen(QPen(BLUE, 2.5))
+        painter.drawLine(QPointF(25, 27), QPointF(32, 33))
+        painter.setBrush(BLUE)
+        painter.drawEllipse(QPointF(33, 34), 2.5, 2.5)
     else:
         painter.setBrush(AMBER)
         painter.drawEllipse(QRectF(8, 8, 24, 24))

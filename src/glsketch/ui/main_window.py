@@ -139,6 +139,18 @@ class MainWindow(QMainWindow):
         layers_heading.setObjectName("SectionHeading")
         left_layout.addWidget(layers_heading)
         left_layout.addWidget(self.layers, 1)
+        layer_buttons = QHBoxLayout()
+        for text, tooltip, slot in (
+            ("↑", "Subir camada", lambda: self.move_layer(1)),
+            ("↓", "Descer camada", lambda: self.move_layer(-1)),
+            ("⧉", "Duplicar", self.duplicate),
+            ("×", "Excluir", self.delete_selected),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(tooltip)
+            button.clicked.connect(slot)
+            layer_buttons.addWidget(button)
+        left_layout.addLayout(layer_buttons)
 
         self.code = CodeEditor()
         self.code.setLineWrapMode(CodeEditor.LineWrapMode.NoWrap)
@@ -240,6 +252,12 @@ class MainWindow(QMainWindow):
             button.clicked.connect(slot)
             context_layout.addWidget(button)
         context_layout.addStretch(1)
+        keep_tool = QCheckBox("Manter ferramenta")
+        keep_tool.setToolTip("Criar várias formas sem voltar automaticamente à seleção")
+        keep_tool.toggled.connect(
+            lambda checked: setattr(self.canvas, "_keep_tool_active", checked)
+        )
+        context_layout.addWidget(keep_tool)
         center = QWidget()
         center_layout = QVBoxLayout(center)
         center_layout.setContentsMargins(0, 0, 0, 0)
@@ -477,6 +495,7 @@ class MainWindow(QMainWindow):
             self.visible_check.setChecked(obj.visible)
             self.locked_check.setChecked(obj.locked)
             self.fill_enabled_check.setChecked(obj.fill_enabled)
+            self.fill_enabled_check.setEnabled(obj.is_closed_path or obj.kind == ObjectKind.TEXT)
             self.stroke_enabled_check.setChecked(obj.stroke_enabled)
             self.stroke_width_spin.setValue(obj.stroke_width)
             self.fill_button.setStyleSheet(f"background: {obj.fill_color.to_hex()}")
@@ -579,6 +598,7 @@ class MainWindow(QMainWindow):
         color = QColorDialog.getColor(QColor(obj.fill_color.to_hex()), self, "Cor de preenchimento")
         if color.isValid():
             obj.fill_color = Color.from_hex(color.name())
+            self.canvas.current_fill_color = obj.fill_color
             self._model_changed(obj.id)
 
     def _choose_stroke_color(self) -> None:
@@ -601,6 +621,8 @@ class MainWindow(QMainWindow):
         return
 
     def delete_selected(self) -> None:
+        if self.canvas.delete_active_vertex():
+            return
         object_ids = self.canvas.selected_object_ids()
         if object_ids:
             for object_id in object_ids:

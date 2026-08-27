@@ -573,6 +573,25 @@ class OpenGLCanvas(QOpenGLWidget):
         self._active_vertex = None
         self.update()
 
+    def delete_active_vertex(self) -> bool:
+        obj = self.model.find(self._selected_id or "")
+        if (
+            not self._vertex_mode
+            or self._active_vertex is None
+            or not obj
+            or obj.kind not in {ObjectKind.POLYGON, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
+        ):
+            return False
+        minimum = 3 if obj.is_closed_path else 2
+        if len(obj.vertices) <= minimum:
+            self.feedback.emit(f"O caminho precisa manter pelo menos {minimum} vértices")
+            return True
+        obj.vertices.pop(self._active_vertex)
+        self._active_vertex = None
+        self.model_changed.emit()
+        self.update()
+        return True
+
     def set_zoom_100(self) -> None:
         self._zoom = 1.0
         self.update()
@@ -777,7 +796,17 @@ class OpenGLCanvas(QOpenGLWidget):
                 original_box[1] - original_box[0],
                 original_box[3] - original_box[2],
             )
-            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and old_width and old_height:
+            selected = self.selected_objects()
+            natural_ratio = (
+                len(selected) == 1
+                and selected[0].kind in {ObjectKind.RECTANGLE, ObjectKind.ELLIPSE}
+                and abs(abs(old_width) - abs(old_height)) < 1e-6
+            )
+            if (
+                (event.modifiers() & Qt.KeyboardModifier.ShiftModifier or natural_ratio)
+                and old_width
+                and old_height
+            ):
                 ratio = old_width / old_height
                 if "center" not in handle and ("left" in handle or "right" in handle):
                     new_height = abs(right - left) / ratio

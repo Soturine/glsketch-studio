@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QApplication
 
 from glsketch.codegen import generate_code
-from glsketch.domain import Color, ObjectKind, Point, Scene, SceneObject, center
+from glsketch.domain import Color, ObjectKind, Point, Scene, SceneObject, bounds, center
 from glsketch.domain.transforms import transformed_vertices
 from glsketch.ui.canvas import OpenGLCanvas
 from glsketch.ui.main_window import MainWindow
@@ -142,3 +142,55 @@ def test_multi_selection_rotate_flip_and_alignment_are_single_history_steps() ->
     )
     window.dirty = False
     window.close()
+
+
+@pytest.mark.parametrize(
+    ("handle", "target", "boundary", "expected"),
+    [
+        ("top_left", Point(5, 35), 0, 5),
+        ("top_center", Point(20, 35), 3, 35),
+        ("top_right", Point(35, 35), 1, 35),
+        ("middle_left", Point(5, 20), 0, 5),
+        ("middle_right", Point(35, 20), 1, 35),
+        ("bottom_left", Point(5, 5), 2, 5),
+        ("bottom_center", Point(20, 5), 2, 5),
+        ("bottom_right", Point(35, 5), 1, 35),
+    ],
+)
+def test_each_resize_handle_updates_its_boundary(
+    handle: str, target: Point, boundary: int, expected: float
+) -> None:
+    _app()
+    rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 30))
+    canvas = OpenGLCanvas(Scene(objects=[rectangle]))
+    canvas.resize(600, 600)
+    canvas.select_object(rectangle.id)
+    start = canvas._handle_points((10, 30, 10, 30))[handle]
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, start), modifiers_value=ctrl))
+    canvas.mouseMoveEvent(PointerEvent(_screen(canvas, target), modifiers_value=ctrl))
+    canvas.mouseReleaseEvent(PointerEvent(_screen(canvas, target), modifiers_value=ctrl))
+    assert bounds(rectangle.vertices)[boundary] == pytest.approx(expected)
+    canvas.close()
+
+
+def test_resize_shift_preserves_ratio_alt_uses_center_and_ctrl_disables_snap() -> None:
+    _app()
+    rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 20))
+    canvas = OpenGLCanvas(Scene(objects=[rectangle]))
+    canvas.resize(600, 600)
+    canvas.select_object(rectangle.id)
+    start = canvas._handle_points((10, 30, 10, 20))["middle_right"]
+    modifiers = (
+        Qt.KeyboardModifier.ShiftModifier
+        | Qt.KeyboardModifier.AltModifier
+        | Qt.KeyboardModifier.ControlModifier
+    )
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, start), modifiers_value=modifiers))
+    canvas.mouseMoveEvent(PointerEvent(_screen(canvas, Point(37.3, 15)), modifiers_value=modifiers))
+    left, right, bottom, top = bounds(rectangle.vertices)
+    assert (left + right) / 2 == pytest.approx(20)
+    assert (bottom + top) / 2 == pytest.approx(15)
+    assert (right - left) / (top - bottom) == pytest.approx(2)
+    assert right == pytest.approx(37.3)
+    canvas.close()
