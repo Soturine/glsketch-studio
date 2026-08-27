@@ -2,6 +2,26 @@
 
 Formato inspirado em [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) e versionamento SemVer.
 
+## [1.2.0] - 2026-08-27
+
+### Added
+
+- Identidade visual original com ícone de raposa em SVG, PNG e ICO.
+- Versão centralizada no título, About e packaging; About apresenta autoria Soturine e runtime.
+- Ferramentas Mão, Zoom e Conta-gotas vetorial com ícones e tooltips.
+- Pivô visual e rotação da forma inteira disponíveis durante a edição de vértices.
+
+### Changed
+
+- Código OpenGL permanece visível à direita; propriedades frequentes ficam na faixa sobre o canvas e as avançadas em dock opcional.
+- Toolbox vertical, toolbar contextual, swatches e layers receberam hierarquia visual e ações mais claras.
+- PyInstaller inclui os assets e aplica o ícone ao executável e à taskbar do Windows.
+
+### Fixed
+
+- Girar durante vertex edit não encerra o modo e continua gerando apenas uma entrada de undo.
+- Título identifica projeto aberto e alterações não salvas sem executar subprocessos Git.
+
 ## [1.1.0] - 2026-08-27
 
 ### Added

@@ -3,6 +3,8 @@
 | Atalho | Ação |
 |---|---|
 | `V` | Seleção |
+| `H` | Mão / pan |
+| `Z` | Zoom (`Shift` diminui) |
 | `L` | Linha |
 | `R` | Retângulo |
 | `Q` | Quadrado |
@@ -15,6 +17,7 @@
 | `O` | Contorno fechado |
 | `X` | Texto |
 | `B` | Balde vetorial |
+| `C` | Conta-gotas vetorial |
 | `Ctrl+A` | Selecionar tudo |
 | `Delete` | Excluir |
 | `Ctrl+Z` | Desfazer |

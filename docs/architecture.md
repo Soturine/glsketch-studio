@@ -1,5 +1,9 @@
 # Arquitetura
 
+## Identidade da aplicação
+
+`glsketch.version` é a fonte única da versão consumida pelo Hatch, título e About. `ui.branding` resolve os assets empacotados e configura uma identidade estável na taskbar do Windows. Nenhuma atualização de título cria subprocesso Git.
+
 O `Scene` é a fonte de verdade. Objetos de domínio não importam Qt: a interface adapta o modelo para um `OpenGLCanvas` baseado em `QOpenGLWidget`, e toda geometria visível é emitida por PyOpenGL. Persistência e geração de código consomem o mesmo modelo.
 
 ```text

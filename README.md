@@ -1,6 +1,10 @@
 # GLSketch Studio
 
-Editor visual 2D para desenhar de forma simples, como no Paint, enquanto o código Python/PyOpenGL é atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
+<p align="center">
+  <img src="src/glsketch/resources/icons/glsketch.svg" width="96" alt="Raposa do GLSketch Studio">
+</p>
+
+**Desenhe visualmente ↔ gere e edite OpenGL.** O GLSketch Studio v1.2.0 combina a facilidade de um editor de desenho com código Python/PyOpenGL atualizado nos dois sentidos. Tanto o canvas quanto a exportação usam OpenGL imediato no estilo da disciplina.
 
 ![GLSketch Studio com canvas OpenGL, ferramentas, propriedades, layers e código sincronizado](docs/assets/glsketch-studio.png)
 
@@ -8,7 +12,9 @@ Editor visual 2D para desenhar de forma simples, como no Paint, enquanto o códi
 
 - Canvas `QOpenGLWidget + PyOpenGL` com seleção prioritária, marquee, oito alças de resize, rotação central, zoom e pan.
 - Lápis livre, linha, retângulo, quadrado, triângulo, círculo/elipse, estrela, polígono e texto.
-- Paleta visual com ícones próprios, atalhos e acabamento claro de editor gráfico.
+- Identidade própria com raposa, versão visível, About com autoria Soturine e acabamento claro profissional.
+- Toolbox com ícones próprios, Mão, Zoom, formas, desenho, Balde e Conta-gotas vetorial.
+- Workspace inspirado em editores de desenho: layers à esquerda, propriedades rápidas sobre o canvas e código OpenGL sempre visível à direita.
 - Multi-seleção, alinhamento/distribuição, flip, giros 90°/180° e edição direta de vértices.
 - Paths abertos/fechados e balde vetorial; preenchimento e borda permanecem geometria OpenGL.
 - Código Legacy OpenGL editável com sincronização bidirecional após debounce.
@@ -22,7 +28,7 @@ Editor visual 2D para desenhar de forma simples, como no Paint, enquanto o códi
 
 ### Sem instalar Python
 
-Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.1.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.1.0), extraia a pasta e abra `GLSketchStudio.exe`.
+Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.2.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.2.0), extraia a pasta e abra `GLSketchStudio.exe`.
 
 ### A partir do código-fonte
 
@@ -44,14 +50,14 @@ No Prompt de Comando, ative com `.venv\Scripts\activate.bat`. Em Linux/macOS, us
 ## Uso
 
 1. Escolha uma forma e arraste; a criação seleciona o objeto e retorna à ferramenta Seleção.
-2. Arraste dentro para mover, use qualquer uma das oito alças para redimensionar ou a alça circular para girar.
+2. Arraste dentro para mover, use qualquer uma das oito alças para redimensionar ou a alça circular para girar. O pivô permanece visível também durante a edição de vértices.
 3. Escolha preenchimento/borda e cores nas propriedades.
 4. Veja o código à direita; altere `glColor3f`, `glVertex2f` ou transformações para atualizar o desenho.
 5. Salve `.glsketch`, exporte `.py` ou abra o Preview OpenGL.
 
 Código temporariamente inválido mostra diagnóstico sem apagar a cena. O parser nunca usa `eval`/`exec`.
 
-Consulte [interação](docs/interaction.md), [instalação Windows](docs/windows-installation.md), [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
+Consulte [interação](docs/interaction.md), [UI/UX](docs/ui-ux.md), [instalação Windows](docs/windows-installation.md), [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
 
 ## Exemplos
 

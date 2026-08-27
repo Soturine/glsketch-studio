@@ -14,8 +14,8 @@ install-windows.cmd
 
 Execute novamente `install-windows.cmd`. Se o ambiente estiver corrompido, renomeie `.venv` como backup e execute o instalador para criar outro ambiente; apague o backup somente depois de validar seus dados.
 
-Confira **Ajuda → Sobre o GLSketch Studio**: a janela informa versão 1.1.0, Python, Qt e renderer OpenGL.
+Confira **Ajuda → Sobre o GLSketch Studio**: a janela informa versão 1.2.0, autoria Soturine, modo de execução, Python, Qt e renderer OpenGL.
 
 ## Usuário final
 
-Na release GitHub, extraia `GLSketchStudio-Windows-x64.zip` e execute `GLSketchStudio.exe`; esse pacote não depende da `.venv` do repositório.
+Na release GitHub, extraia `GLSketchStudio-Windows-x64.zip` e execute `GLSketchStudio.exe`; esse pacote não depende da `.venv` do repositório. O executável inclui a raposa do GLSketch na janela, taskbar e metadados do binário.

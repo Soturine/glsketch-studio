@@ -3,8 +3,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QSurfaceFormat
+from PySide6.QtCore import QRect, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
 from glsketch.templates import create_template
@@ -30,7 +30,28 @@ def main() -> int:
     def capture() -> None:
         target = Path(__file__).parents[1] / "docs" / "assets" / "glsketch-studio.png"
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not window.grab().save(str(target), "PNG"):
+        client = window.grab()
+        title_height = 38
+        image = QPixmap(client.width(), client.height() + title_height)
+        image.fill(QColor("#f8fafc"))
+        painter = QPainter(image)
+        painter.setPen(QColor("#d8dee9"))
+        painter.drawLine(0, title_height - 1, image.width(), title_height - 1)
+        painter.drawPixmap(10, 7, window.windowIcon().pixmap(24, 24))
+        painter.setPen(QColor("#172033"))
+        painter.drawText(
+            QRect(44, 0, image.width() - 180, title_height),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            window.windowTitle(),
+        )
+        painter.drawText(
+            QRect(image.width() - 130, 0, 115, title_height),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight,
+            "—     □     ×",
+        )
+        painter.drawPixmap(0, title_height, client)
+        painter.end()
+        if not image.save(str(target), "PNG"):
             raise RuntimeError("Falha ao capturar screenshot")
         print(target)
         window.close()
