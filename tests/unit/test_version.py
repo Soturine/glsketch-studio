@@ -11,4 +11,4 @@ def test_pyproject_and_ui_share_the_version_module() -> None:
     assert "version" not in pyproject["project"]
     assert "version" in pyproject["project"]["dynamic"]
     assert pyproject["tool"]["hatch"]["version"]["path"] == "src/glsketch/version.py"
-    assert display_version() == __version__ == "1.2.1"
+    assert display_version() == __version__ == "1.3.0"

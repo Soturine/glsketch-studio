@@ -18,8 +18,8 @@ def _app() -> QApplication:
 def test_central_version_drives_title_and_dirty_state() -> None:
     _app()
     window = MainWindow()
-    assert __version__ == "1.2.1"
-    assert window.windowTitle() == "GLSketch Studio v1.2.1 — Projeto sem título"
+    assert __version__ == "1.3.0"
+    assert window.windowTitle() == "GLSketch Studio v1.3.0 — Projeto sem título"
     window.dirty = True
     window._update_title()
     assert window.windowTitle().endswith("Projeto sem título *")
@@ -34,7 +34,7 @@ def test_about_shows_public_author_version_and_runtime() -> None:
     _app()
     dialog = AboutDialog()
     labels = "\n".join(label.text() for label in dialog.findChildren(type(dialog.version_label)))
-    assert "Versão 1.2.1" in labels
+    assert "Versão 1.3.0" in labels
     assert "Autor: Soturine" in labels
     assert "QOpenGLWidget + PyOpenGL" in labels
     dialog.close()

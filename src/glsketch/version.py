@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 
 
 def display_version() -> str:
