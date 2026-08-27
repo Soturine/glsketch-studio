@@ -34,10 +34,12 @@ def test_layer_rows_expose_visibility_lock_icon_and_operations() -> None:
     window._add_object(rectangle)
     item = window.layers.item(0)
     assert "visível" in item.toolTip()
-    assert not item.icon().isNull()
+    assert window.layers.itemDelegate() is window.layer_delegate
     window.toggle_selected_visibility()
     assert not rectangle.visible
     assert "oculta" in window.layers.item(0).toolTip()
+    window.layers.setCurrentRow(0)
+    assert window.canvas.selected_object_id() == rectangle.id
     window.toggle_selected_lock()
     assert rectangle.locked
     assert "bloqueada" in window.layers.item(0).toolTip()

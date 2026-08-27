@@ -45,8 +45,15 @@ from glsketch.ui.branding import application_icon
 from glsketch.ui.canvas import CanvasView
 from glsketch.ui.code_editor import CodeEditor
 from glsketch.ui.dialogs import AboutDialog, ExportDialog, PreviewDialog, ReferenceDialog
+from glsketch.ui.layers import (
+    COLOR_ROLE,
+    LOCKED_ROLE,
+    OBJECT_ID_ROLE,
+    VISIBLE_ROLE,
+    LayerItemDelegate,
+)
 from glsketch.ui.theme import APP_STYLESHEET
-from glsketch.ui.tool_icons import color_swatch_icon, tool_icon
+from glsketch.ui.tool_icons import tool_icon
 from glsketch.version import display_version
 
 
@@ -87,9 +94,7 @@ class MainWindow(QMainWindow):
         self.canvas.cursor_position.connect(
             lambda x, y: self.status_coordinates.setText(f"X: {x:.2f}    Y: {y:.2f}")
         )
-        self.canvas.zoom_changed.connect(
-            lambda value: self.status_zoom.setText(f"Zoom: {value}%")
-        )
+        self.canvas.zoom_changed.connect(lambda value: self.status_zoom.setText(f"Zoom: {value}%"))
         self.canvas.text_requested.connect(self._add_text_at)
         self.canvas.feedback.connect(lambda message: self.statusBar().showMessage(message, 5000))
 
@@ -142,6 +147,10 @@ class MainWindow(QMainWindow):
 
         self.layers = QListWidget()
         self.layers.setAccessibleName("Camadas do desenho")
+        self.layer_delegate = LayerItemDelegate(self.layers)
+        self.layer_delegate.visibility_clicked.connect(self._toggle_layer_visibility)
+        self.layer_delegate.lock_clicked.connect(self._toggle_layer_lock)
+        self.layers.setItemDelegate(self.layer_delegate)
         self.layers.setDragDropMode(QListWidget.DragDropMode.InternalMove)
         self.layers.currentItemChanged.connect(self._layer_selected)
         self.layers.itemDoubleClicked.connect(lambda _item: self.rename_selected())
@@ -213,9 +222,7 @@ class MainWindow(QMainWindow):
         self.path_button = QPushButton("Abrir / fechar caminho")
         self.path_button.clicked.connect(self.toggle_path)
         self.keep_tool_check = QCheckBox("Manter ferramenta")
-        self.keep_tool_check.setToolTip(
-            "Criar várias formas sem voltar automaticamente à seleção"
-        )
+        self.keep_tool_check.setToolTip("Criar várias formas sem voltar automaticamente à seleção")
         self.keep_tool_check.toggled.connect(
             lambda checked: setattr(self.canvas, "_keep_tool_active", checked)
         )
@@ -608,12 +615,17 @@ class MainWindow(QMainWindow):
         self.layers.blockSignals(True)
         self.layers.clear()
         for obj in reversed(self.scene_model.objects):
-            state = "◉" if obj.visible else "○"
-            lock = "  ◆" if obj.locked else ""
-            self.layers.addItem(f"{state}  {obj.name}{lock}")
+            self.layers.addItem(obj.name)
             item = self.layers.item(self.layers.count() - 1)
-            item.setData(Qt.ItemDataRole.UserRole, obj.id)
-            item.setIcon(color_swatch_icon(obj.fill_color.to_hex(), visible=obj.visible))
+            item.setData(OBJECT_ID_ROLE, obj.id)
+            item.setData(VISIBLE_ROLE, obj.visible)
+            item.setData(COLOR_ROLE, obj.fill_color.to_hex())
+            item.setData(LOCKED_ROLE, obj.locked)
+            item.setData(
+                Qt.ItemDataRole.AccessibleTextRole,
+                f"{obj.name}, {'visível' if obj.visible else 'oculta'}, "
+                f"{'bloqueada' if obj.locked else 'editável'}",
+            )
             item.setToolTip(
                 f"{obj.name} — {'visível' if obj.visible else 'oculta'}, "
                 f"{'bloqueada' if obj.locked else 'editável'}; duplo clique para renomear"
@@ -745,7 +757,23 @@ class MainWindow(QMainWindow):
 
     def _layer_selected(self, current, _previous) -> None:
         if current:
-            self.canvas.select_object(str(current.data(Qt.ItemDataRole.UserRole)))
+            self.canvas.select_object(str(current.data(OBJECT_ID_ROLE)))
+
+    def _toggle_layer_visibility(self, object_id: str) -> None:
+        obj = self.scene_model.find(object_id)
+        if not obj:
+            return
+        obj.visible = not obj.visible
+        if not obj.visible and object_id in self.canvas.selected_object_ids():
+            self.canvas.clear_selection()
+        self._model_changed()
+
+    def _toggle_layer_lock(self, object_id: str) -> None:
+        obj = self.scene_model.find(object_id)
+        if not obj:
+            return
+        obj.locked = not obj.locked
+        self._model_changed(object_id)
 
     @staticmethod
     def _set_color_button(button: QPushButton, color: Color) -> None:
@@ -760,6 +788,8 @@ class MainWindow(QMainWindow):
         if objects:
             for obj in objects:
                 obj.visible = not obj.visible
+            if any(not obj.visible for obj in objects):
+                self.canvas.clear_selection()
             self._model_changed()
 
     def toggle_selected_lock(self) -> None:
@@ -857,9 +887,7 @@ class MainWindow(QMainWindow):
                 obj.fill_color = selected
                 self._model_changed(obj.id)
             else:
-                self.statusBar().showMessage(
-                    f"Cor do Balde definida: {selected.to_hex()}", 4000
-                )
+                self.statusBar().showMessage(f"Cor do Balde definida: {selected.to_hex()}", 4000)
 
     def _choose_stroke_color(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
@@ -873,9 +901,7 @@ class MainWindow(QMainWindow):
                 obj.stroke_color = selected
                 self._model_changed(obj.id)
             else:
-                self.statusBar().showMessage(
-                    f"Cor de stroke ativa: {selected.to_hex()}", 4000
-                )
+                self.statusBar().showMessage(f"Cor de stroke ativa: {selected.to_hex()}", 4000)
 
     def edit_vertices(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
