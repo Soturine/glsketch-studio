@@ -44,11 +44,14 @@ class Color:
 
 
 class ObjectKind(StrEnum):
+    POINTS = "points"
     LINE = "line"
     LINE_STRIP = "line_strip"
     LINE_LOOP = "line_loop"
     RECTANGLE = "rectangle"
     TRIANGLE = "triangle"
+    TRIANGLE_STRIP = "triangle_strip"
+    QUAD_STRIP = "quad_strip"
     POLYGON = "polygon"
     ELLIPSE = "ellipse"
     TEXT = "text"
@@ -84,7 +87,7 @@ class SceneObject:
         fill_color: Color | None = None,
     ) -> SceneObject:
         label = kind.value.replace("_", " ").title()
-        open_path = kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
+        open_path = kind in {ObjectKind.POINTS, ObjectKind.LINE, ObjectKind.LINE_STRIP}
         metadata: dict[str, Any] = {}
         if kind in {ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
             metadata["closed"] = kind == ObjectKind.LINE_LOOP
@@ -103,6 +106,8 @@ class SceneObject:
         if self.kind in {
             ObjectKind.RECTANGLE,
             ObjectKind.TRIANGLE,
+            ObjectKind.TRIANGLE_STRIP,
+            ObjectKind.QUAD_STRIP,
             ObjectKind.POLYGON,
             ObjectKind.ELLIPSE,
             ObjectKind.STAR,

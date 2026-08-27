@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
 from glsketch.domain.scene import Scene
+from glsketch.text import DEFAULT_GLUT_BITMAP_FONT, GLUT_BITMAP_FONTS
 
 
 class Severity(StrEnum):
@@ -44,11 +45,14 @@ _START = re.compile(
 )
 _END = re.compile(r"^\s*#\s*</glsketch-object>\s*$")
 _KINDS = {
+    "GL_POINTS": ObjectKind.POINTS,
     "GL_LINES": ObjectKind.LINE,
     "GL_LINE_STRIP": ObjectKind.LINE_STRIP,
     "GL_LINE_LOOP": ObjectKind.LINE_LOOP,
     "GL_TRIANGLES": ObjectKind.TRIANGLE,
+    "GL_TRIANGLE_STRIP": ObjectKind.TRIANGLE_STRIP,
     "GL_QUADS": ObjectKind.RECTANGLE,
+    "GL_QUAD_STRIP": ObjectKind.QUAD_STRIP,
     "GL_POLYGON": ObjectKind.POLYGON,
     "GL_TRIANGLE_FAN": ObjectKind.ELLIPSE,
 }
@@ -129,6 +133,7 @@ def _parse_block(
     scale_x = scale_y = 1.0
     raster_position: Point | None = None
     text_value = ""
+    text_font = DEFAULT_GLUT_BITMAP_FONT
     for statement in statements:
         parsed = _call(statement)
         line = line_offset + statement.lineno - 1
@@ -138,6 +143,18 @@ def _parse_block(
             and isinstance(statement.iter.value, str)
         ):
             text_value = statement.iter.value
+            bitmap_call = next(
+                (parsed for child in statement.body if (parsed := _call(child))),
+                None,
+            )
+            if (
+                bitmap_call
+                and bitmap_call[0] == "glutBitmapCharacter"
+                and bitmap_call[1]
+                and isinstance(bitmap_call[1][0], ast.Name)
+                and bitmap_call[1][0].id in GLUT_BITMAP_FONTS
+            ):
+                text_font = bitmap_call[1][0].id
             continue
         if parsed is None or parsed[0] not in _SUPPORTED:
             unsupported.append(line)
@@ -197,6 +214,7 @@ def _parse_block(
             text=text_value,
             fill_enabled=True,
             stroke_enabled=False,
+            metadata={"glut_font": text_font},
         )
         return obj, diagnostics, unsupported
     if primitive is not None:
@@ -215,7 +233,7 @@ def _parse_block(
         )
         return None, diagnostics, unsupported
     hinted = ObjectKind(type_hint) if type_hint in {item.value for item in ObjectKind} else None
-    line_kinds = {ObjectKind.LINE, ObjectKind.LINE_STRIP}
+    line_kinds = {ObjectKind.POINTS, ObjectKind.LINE, ObjectKind.LINE_STRIP}
     if hinted in line_kinds:
         fill_batch = None
         stroke_batch = batches[0]

@@ -6,6 +6,7 @@ from glsketch.domain.geometry import is_convex, triangulate
 from glsketch.domain.objects import ObjectKind, Point, SceneObject
 from glsketch.domain.scene import Scene
 from glsketch.domain.transforms import center
+from glsketch.text import DEFAULT_GLUT_BITMAP_FONT, GLUT_BITMAP_FONTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,11 +20,14 @@ class ExportOptions:
 
 
 _PRIMITIVES = {
+    ObjectKind.POINTS: "GL_POINTS",
     ObjectKind.LINE: "GL_LINES",
     ObjectKind.LINE_STRIP: "GL_LINE_STRIP",
     ObjectKind.LINE_LOOP: "GL_LINE_LOOP",
     ObjectKind.RECTANGLE: "GL_QUADS",
     ObjectKind.TRIANGLE: "GL_TRIANGLES",
+    ObjectKind.TRIANGLE_STRIP: "GL_TRIANGLE_STRIP",
+    ObjectKind.QUAD_STRIP: "GL_QUAD_STRIP",
     ObjectKind.POLYGON: "GL_POLYGON",
     ObjectKind.ELLIPSE: "GL_TRIANGLE_FAN",
     ObjectKind.STAR: "GL_POLYGON",
@@ -60,8 +64,11 @@ def _object_lines(obj: SceneObject, prefer_integers: bool, markers: bool) -> lis
         lines.append(f"glColor3f({_number(color.r)}, {_number(color.g)}, {_number(color.b)})")
         anchor = obj.vertices[0]
         lines.append(f"glRasterPos2f({_number(anchor.x)}, {_number(anchor.y)})")
+        font = str(obj.metadata.get("glut_font", DEFAULT_GLUT_BITMAP_FONT))
+        if font not in GLUT_BITMAP_FONTS:
+            font = DEFAULT_GLUT_BITMAP_FONT
         lines.append(f"for char in {obj.text!r}:")
-        lines.append("    glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(char))")
+        lines.append(f"    glutBitmapCharacter({font}, ord(char))")
     else:
         primitive = _PRIMITIVES[obj.kind]
         vertices = obj.vertices
@@ -75,7 +82,7 @@ def _object_lines(obj: SceneObject, prefer_integers: bool, markers: bool) -> lis
             primitive = "GL_TRIANGLES"
             vertices = [point for triangle in triangulate(vertices) for point in triangle]
             lines.append("# Polígono côncavo triangulado pelo GLSketch")
-        line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
+        line_kind = obj.kind in {ObjectKind.POINTS, ObjectKind.LINE, ObjectKind.LINE_STRIP}
         if obj.fill_enabled and not line_kind:
             color = obj.fill_color
             lines.append(f"glColor3f({_number(color.r)}, {_number(color.g)}, {_number(color.b)})")

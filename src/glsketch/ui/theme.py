@@ -35,6 +35,8 @@ QLabel#AboutTitle { color: #172033; font-size: 22px; font-weight: 700; }
 QLabel#BrandBadge { color: #172033; font-weight: 700; padding-right: 6px; }
 QLabel#PanelTitle { color: #172033; font-size: 13px; font-weight: 700; padding: 3px; }
 QLabel#ReadyStatus { color: #16a34a; font-weight: 600; padding: 0 12px; }
+QLabel#CodeStatus { color: #16a34a; padding: 4px 8px; }
+QLabel#CodeStatus[valid="false"] { color: #b45309; }
 QWidget#CodePanel { background: #ffffff; border-left: 1px solid #d8dee9; }
 QWidget#CanvasNav {
     background: rgba(255, 255, 255, 235); border: 1px solid #cbd5e1; border-radius: 8px;

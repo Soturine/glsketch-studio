@@ -90,6 +90,17 @@ def test_text_round_trip() -> None:
     )
 
 
+def test_text_glut_bitmap_font_round_trip() -> None:
+    text = SceneObject.create(ObjectKind.TEXT, [Point(12, 34)], name="Título")
+    text.text = "Aula"
+    text.metadata["glut_font"] = "GLUT_BITMAP_TIMES_ROMAN_24"
+    code = generate_code(Scene(objects=[text]))
+    assert "glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, ord(char))" in code
+    result = parse_code(code)
+    assert result.valid and result.scene
+    assert result.scene.objects[0].metadata["glut_font"] == "GLUT_BITMAP_TIMES_ROMAN_24"
+
+
 def test_concave_polygon_keeps_kind_after_triangulation() -> None:
     polygon = SceneObject.create(
         ObjectKind.POLYGON,

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QColorDialog,
+    QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from glsketch.classroom import CLASSROOM_NAMES, classroom_code
 from glsketch.codegen import ExportOptions, generate_code
 from glsketch.commands import SceneHistory
 from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
@@ -41,6 +43,7 @@ from glsketch.domain.transforms import bounds, center, flip_vertices, rotate_ver
 from glsketch.persistence import load_project, save_project
 from glsketch.sync import ChangeOrigin, SynchronizationController
 from glsketch.templates import TEMPLATE_NAMES, create_template
+from glsketch.text import DEFAULT_GLUT_BITMAP_FONT, GLUT_BITMAP_FONTS
 from glsketch.ui.branding import application_icon
 from glsketch.ui.canvas import CanvasView
 from glsketch.ui.code_editor import CodeEditor
@@ -53,7 +56,7 @@ from glsketch.ui.layers import (
     LayerItemDelegate,
 )
 from glsketch.ui.theme import APP_STYLESHEET
-from glsketch.ui.tool_icons import tool_icon
+from glsketch.ui.tool_icons import color_swatch_icon, tool_icon
 from glsketch.version import display_version
 
 
@@ -70,6 +73,7 @@ class MainWindow(QMainWindow):
         self._tool_shortcuts: list[QShortcut] = []
         self._tool_rows: dict[str, int] = {}
         self._preview_dialogs: list[PreviewDialog] = []
+        self._recent_colors: list[str] = ["#2F86F6", "#172333"]
         self.setWindowIcon(application_icon())
         self.setMinimumSize(1100, 700)
         self.resize(1440, 900)
@@ -96,6 +100,7 @@ class MainWindow(QMainWindow):
         )
         self.canvas.zoom_changed.connect(lambda value: self.status_zoom.setText(f"Zoom: {value}%"))
         self.canvas.text_requested.connect(self._add_text_at)
+        self.canvas.color_sampled.connect(self._sampled_color)
         self.canvas.feedback.connect(lambda message: self.statusBar().showMessage(message, 5000))
 
         self.tools = QListWidget()
@@ -183,6 +188,33 @@ class MainWindow(QMainWindow):
             layer_buttons.addWidget(button)
         left_layout.addLayout(layer_buttons)
 
+        self.reference_section = QWidget()
+        reference_layout = QVBoxLayout(self.reference_section)
+        reference_layout.setContentsMargins(0, 4, 0, 0)
+        reference_layout.setSpacing(4)
+        reference_heading = QLabel("Referências")
+        reference_heading.setObjectName("SectionHeading")
+        reference_layout.addWidget(reference_heading)
+        self.references = QListWidget()
+        self.references.setAccessibleName("Imagens de referência")
+        self.references.setMaximumHeight(92)
+        self.references.itemDoubleClicked.connect(lambda _item: self.edit_reference_image())
+        reference_layout.addWidget(self.references)
+        reference_buttons = QHBoxLayout()
+        for text, tooltip, slot in (
+            ("Visível", "Mostrar ou ocultar referência", self.toggle_reference_visibility),
+            ("Editar", "Configurar referência", self.edit_reference_image),
+            ("Remover", "Remover referência", self.remove_reference_image),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(tooltip)
+            button.setAccessibleName(tooltip)
+            button.clicked.connect(slot)
+            reference_buttons.addWidget(button)
+        reference_layout.addLayout(reference_buttons)
+        self.reference_section.setVisible(False)
+        left_layout.addWidget(self.reference_section)
+
         self.code = CodeEditor()
         self.code.setLineWrapMode(CodeEditor.LineWrapMode.NoWrap)
         font = self.code.font()
@@ -195,7 +227,8 @@ class MainWindow(QMainWindow):
         self.code_timer.timeout.connect(self._apply_code_edit)
         self.code.textChanged.connect(self._schedule_code_sync)
         self.code.cursorPositionChanged.connect(self._code_cursor_moved)
-        self.diagnostics = QLabel("Sem problemas")
+        self.diagnostics = QLabel("✓ Código válido")
+        self.diagnostics.setObjectName("CodeStatus")
         self.diagnostics.setWordWrap(True)
         self.name_edit = QLineEdit()
         self.x_spin = self._spin()
@@ -211,10 +244,10 @@ class MainWindow(QMainWindow):
         self.stroke_enabled_check = QCheckBox("Com borda")
         self.fill_button = QPushButton("Fill  ■  ▾")
         self.fill_button.setAccessibleName("Cor de preenchimento")
-        self.fill_button.clicked.connect(self._choose_color)
+        self.fill_button.clicked.connect(lambda: self._show_color_palette("fill"))
         self.stroke_button = QPushButton("Stroke  ■  ▾")
         self.stroke_button.setAccessibleName("Cor do contorno")
-        self.stroke_button.clicked.connect(self._choose_stroke_color)
+        self.stroke_button.clicked.connect(lambda: self._show_color_palette("stroke"))
         self.stroke_width_spin = self._spin(0.1, 100, 1.0)
         self.vertices_button = QPushButton("Vértices")
         self.vertices_button.setToolTip("Editar vértices da forma selecionada")
@@ -226,6 +259,11 @@ class MainWindow(QMainWindow):
         self.keep_tool_check.toggled.connect(
             lambda checked: setattr(self.canvas, "_keep_tool_active", checked)
         )
+        self.text_font_combo = QComboBox()
+        self.text_font_combo.addItems(GLUT_BITMAP_FONTS)
+        self.text_font_combo.setCurrentText(DEFAULT_GLUT_BITMAP_FONT)
+        self.text_font_combo.setToolTip("Fonte bitmap GLUT usada no canvas e no código exportado")
+        self.text_font_combo.currentTextChanged.connect(lambda _text: self._apply_properties())
         self.name_edit.editingFinished.connect(self._apply_properties)
         for control in (
             self.x_spin,
@@ -267,6 +305,7 @@ class MainWindow(QMainWindow):
         object_form.addRow("Visível", self.visible_check)
         object_form.addRow("Bloqueado", self.locked_check)
         object_form.addRow("Criação", self.keep_tool_check)
+        object_form.addRow("Fonte GLUT", self.text_font_combo)
 
         for group in (transform_group, appearance_group, geometry_group, object_group):
             properties_layout.addWidget(group)
@@ -306,9 +345,9 @@ class MainWindow(QMainWindow):
         for label, control in (
             ("X", self.x_spin),
             ("Y", self.y_spin),
-            ("Largura", self.width_spin),
-            ("Altura", self.height_spin),
-            ("Rotação", self.rotation_spin),
+            ("L", self.width_spin),
+            ("A", self.height_spin),
+            ("Rot", self.rotation_spin),
         ):
             quick = QWidget()
             quick.setObjectName("QuickProperty")
@@ -330,7 +369,7 @@ class MainWindow(QMainWindow):
             button.setFixedHeight(30)
         context_layout.addWidget(self.fill_button)
         context_layout.addWidget(self.stroke_button)
-        thickness_label = QLabel("Espessura")
+        thickness_label = QLabel("Esp.")
         thickness_label.setObjectName("QuickLabel")
         context_layout.addWidget(thickness_label)
         context_layout.addWidget(self.stroke_width_spin)
@@ -366,6 +405,17 @@ class MainWindow(QMainWindow):
             canvas_nav_layout.addWidget(button)
         self.canvas_nav.adjustSize()
         self.canvas.installEventFilter(self)
+        self._selection_controls = [
+            self.x_spin,
+            self.y_spin,
+            self.width_spin,
+            self.height_spin,
+            self.rotation_spin,
+            self.stroke_width_spin,
+            self.vertices_button,
+        ]
+        self.canvas.selection_changed.connect(self._update_context_state)
+        self._update_context_state([])
         self._position_canvas_nav()
         root = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(left)
@@ -463,6 +513,27 @@ class MainWindow(QMainWindow):
         advanced_tools.addAction(
             self._action("Polilinha", lambda: self.canvas.set_tool("line_strip"), "I")
         )
+        primitive_menu = insert_menu.addMenu("Primitiva OpenGL")
+        for label, kind in (
+            ("Pontos — GL_POINTS", ObjectKind.POINTS),
+            ("Faixa de triângulos — GL_TRIANGLE_STRIP", ObjectKind.TRIANGLE_STRIP),
+            ("Faixa de quadriláteros — GL_QUAD_STRIP", ObjectKind.QUAD_STRIP),
+        ):
+            primitive_menu.addAction(
+                self._action(
+                    label,
+                    lambda _checked=False, kind=kind: self.add_opengl_primitive(kind),
+                )
+            )
+        classroom_menu = self.menuBar().addMenu("&Modo Aula")
+        classroom_menu.setToolTipsVisible(True)
+        for example_name in CLASSROOM_NAMES:
+            action = self._action(
+                example_name,
+                lambda _checked=False, name=example_name: self.load_classroom_example(name),
+            )
+            action.setToolTip("Carregar exemplo Legacy OpenGL editável e abrir no painel de código")
+            classroom_menu.addAction(action)
         advanced_tools.addAction(
             self._action(
                 "Contorno fechado",
@@ -608,6 +679,7 @@ class MainWindow(QMainWindow):
         self.block_ranges = outcome.block_ranges
         self._show_diagnostics(outcome.diagnostics)
         self._refresh_layers(select_id)
+        self._refresh_references()
         self._update_title()
 
     def _refresh_layers(self, select_id: str | None = None) -> None:
@@ -633,6 +705,24 @@ class MainWindow(QMainWindow):
             if obj.id == current:
                 self.layers.setCurrentRow(self.layers.count() - 1)
         self.layers.blockSignals(False)
+
+    def _refresh_references(self) -> None:
+        current = self.references.currentRow() if self.references.count() else 0
+        self.references.clear()
+        for index, reference in enumerate(self.scene_model.reference_images):
+            state = "Visível" if reference.visible else "Oculta"
+            lock = " · bloqueada" if reference.locked else ""
+            item_name = Path(reference.path).name or f"Referência {index + 1}"
+            self.references.addItem(f"{state} · {item_name}{lock}")
+            item = self.references.item(self.references.count() - 1)
+            item.setData(Qt.ItemDataRole.UserRole, index)
+            item.setToolTip(
+                f"{item_name} — molde não interativo, "
+                f"opacidade {reference.opacity:.0%}; duplo clique para editar"
+            )
+        self.reference_section.setVisible(bool(self.scene_model.reference_images))
+        if self.references.count():
+            self.references.setCurrentRow(min(current, self.references.count() - 1))
 
     def _set_code(self, text: str) -> None:
         if self.code.toPlainText() == text:
@@ -661,6 +751,9 @@ class MainWindow(QMainWindow):
             if error:
                 self.code.highlight_range(error.line, error.line, error=True)
             return
+        outcome.scene.reference_images = [
+            ReferenceImage(**reference.to_dict()) for reference in self.scene_model.reference_images
+        ]
         self.scene_model = outcome.scene
         self.canvas.set_model(self.scene_model)
         self.history.checkpoint(self.scene_model.to_dict())
@@ -670,14 +763,29 @@ class MainWindow(QMainWindow):
 
     def _show_diagnostics(self, diagnostics) -> None:
         if not diagnostics:
-            self.diagnostics.setText("Sem problemas — trecho sincronizado")
+            self.diagnostics.setText("✓ Código válido")
+            self.diagnostics.setProperty("valid", True)
+            self.diagnostics.style().unpolish(self.diagnostics)
+            self.diagnostics.style().polish(self.diagnostics)
             return
+        self.diagnostics.setProperty(
+            "valid", not any(item.severity.value == "error" for item in diagnostics)
+        )
         self.diagnostics.setText(
             "\n".join(
                 f"{item.severity.value.upper()} — linha {item.line}: {item.message}"
                 for item in diagnostics[:6]
             )
         )
+
+    def _update_context_state(self, object_ids: list[str]) -> None:
+        enabled = bool(object_ids)
+        for control in self._selection_controls:
+            control.setEnabled(enabled)
+        if not enabled:
+            self.vertices_button.setToolTip("Selecione um objeto para editar seus vértices")
+        else:
+            self.vertices_button.setToolTip("Editar vértices da forma selecionada")
 
     def _code_cursor_moved(self) -> None:
         line = self.code.textCursor().blockNumber() + 1
@@ -695,6 +803,7 @@ class MainWindow(QMainWindow):
     def _select_object(self, object_id: str) -> None:
         obj = self.scene_model.find(object_id)
         if obj:
+            self._update_context_state([object_id])
             for control in (
                 self.name_edit,
                 self.x_spin,
@@ -709,6 +818,7 @@ class MainWindow(QMainWindow):
                 self.locked_check,
                 self.fill_enabled_check,
                 self.stroke_enabled_check,
+                self.text_font_combo,
             ):
                 control.blockSignals(True)
             self.name_edit.setText(obj.name)
@@ -730,6 +840,10 @@ class MainWindow(QMainWindow):
             self.fill_enabled_check.setEnabled(obj.is_closed_path or obj.kind == ObjectKind.TEXT)
             self.stroke_enabled_check.setChecked(obj.stroke_enabled)
             self.stroke_width_spin.setValue(obj.stroke_width)
+            self.text_font_combo.setCurrentText(
+                str(obj.metadata.get("glut_font", DEFAULT_GLUT_BITMAP_FONT))
+            )
+            self.text_font_combo.setEnabled(obj.kind == ObjectKind.TEXT)
             self._set_color_button(self.fill_button, obj.fill_color)
             self._set_color_button(self.stroke_button, obj.stroke_color)
             path_kind = obj.kind in {ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
@@ -752,6 +866,7 @@ class MainWindow(QMainWindow):
                 self.locked_check,
                 self.fill_enabled_check,
                 self.stroke_enabled_check,
+                self.text_font_combo,
             ):
                 control.blockSignals(False)
 
@@ -782,6 +897,64 @@ class MainWindow(QMainWindow):
         button.setText(f"{prefix}  ■  ▾")
         button.setToolTip(f"{prefix}: {value} — clique para alterar")
         button.setStyleSheet(f"color: {value}; font-weight: 700;")
+
+    def _remember_color(self, color: Color) -> None:
+        value = color.to_hex()
+        self._recent_colors = [value] + [item for item in self._recent_colors if item != value]
+        del self._recent_colors[8:]
+
+    def _sampled_color(self, channel: str, color: Color) -> None:
+        self._remember_color(color)
+        button = self.fill_button if channel == "fill" else self.stroke_button
+        self._set_color_button(button, color)
+
+    def _show_color_palette(self, channel: str) -> None:
+        button = self.fill_button if channel == "fill" else self.stroke_button
+        menu = QMenu(button)
+        basic = (
+            "#172333",
+            "#FFFFFF",
+            "#EF4444",
+            "#F59E0B",
+            "#FACC15",
+            "#22C55E",
+            "#06B6D4",
+            "#2F86F6",
+            "#6366F1",
+            "#A855F7",
+        )
+        for value in tuple(dict.fromkeys((*self._recent_colors, *basic))):
+            action = menu.addAction(color_swatch_icon(value, size=22), value)
+            action.triggered.connect(
+                lambda _checked=False, value=value: self._apply_palette_color(channel, value)
+            )
+        menu.addSeparator()
+        custom = menu.addAction("Editar cor…")
+        custom.triggered.connect(
+            self._choose_color if channel == "fill" else self._choose_stroke_color
+        )
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def _apply_palette_color(self, channel: str, value: str) -> None:
+        selected = Color.from_hex(value)
+        self._remember_color(selected)
+        obj = self.scene_model.find(self.canvas.selected_object_id() or "")
+        if channel == "fill":
+            self.canvas.current_fill_color = selected
+            self._set_color_button(self.fill_button, selected)
+            if obj and self.canvas._tool != "bucket":
+                obj.fill_color = selected
+                self._model_changed(obj.id)
+            else:
+                self.statusBar().showMessage(f"Cor de Fill ativa: {value}", 4000)
+        else:
+            self.canvas.current_stroke_color = selected
+            self._set_color_button(self.stroke_button, selected)
+            if obj and self.canvas._tool != "eyedropper":
+                obj.stroke_color = selected
+                self._model_changed(obj.id)
+            else:
+                self.statusBar().showMessage(f"Cor de Stroke ativa: {value}", 4000)
 
     def toggle_selected_visibility(self) -> None:
         objects = self.canvas.selected_objects()
@@ -872,6 +1045,11 @@ class MainWindow(QMainWindow):
             if getattr(obj, attribute) != value:
                 setattr(obj, attribute, value)
                 changed = True
+        if obj.kind == ObjectKind.TEXT:
+            font = self.text_font_combo.currentText()
+            if obj.metadata.get("glut_font") != font:
+                obj.metadata["glut_font"] = font
+                changed = True
         if changed:
             self._model_changed(obj.id)
 
@@ -881,6 +1059,7 @@ class MainWindow(QMainWindow):
         color = QColorDialog.getColor(QColor(current.to_hex()), self, "Cor de preenchimento")
         if color.isValid():
             selected = Color.from_hex(color.name())
+            self._remember_color(selected)
             self.canvas.current_fill_color = selected
             self._set_color_button(self.fill_button, selected)
             if obj and self.canvas._tool != "bucket":
@@ -895,6 +1074,7 @@ class MainWindow(QMainWindow):
         color = QColorDialog.getColor(QColor(current.to_hex()), self, "Cor do contorno")
         if color.isValid():
             selected = Color.from_hex(color.name())
+            self._remember_color(selected)
             self.canvas.current_stroke_color = selected
             self._set_color_button(self.stroke_button, selected)
             if obj and self.canvas._tool != "eyedropper":
@@ -971,6 +1151,29 @@ class MainWindow(QMainWindow):
     def add_text(self) -> None:
         self._add_text_at(10, 10)
 
+    def add_opengl_primitive(self, kind: ObjectKind) -> None:
+        vertices = {
+            ObjectKind.POINTS: [Point(35, 35), Point(50, 60), Point(65, 35)],
+            ObjectKind.TRIANGLE_STRIP: [
+                Point(25, 30),
+                Point(25, 65),
+                Point(50, 30),
+                Point(50, 65),
+                Point(75, 30),
+                Point(75, 65),
+            ],
+            ObjectKind.QUAD_STRIP: [
+                Point(25, 30),
+                Point(25, 60),
+                Point(50, 25),
+                Point(50, 65),
+                Point(75, 30),
+                Point(75, 60),
+            ],
+        }.get(kind)
+        if vertices:
+            self._add_object(SceneObject.create(kind, vertices))
+
     def _add_text_at(self, x: float, y: float) -> None:
         text, accepted = QInputDialog.getText(self, "Inserir texto", "Texto")
         if accepted and text:
@@ -1020,11 +1223,30 @@ class MainWindow(QMainWindow):
         if not self.scene_model.reference_images:
             QMessageBox.information(self, "Sem referência", "Importe uma imagem de referência.")
             return
-        reference = self.scene_model.reference_images[-1]
+        row = self.references.currentRow() if self.references.count() else -1
+        index = row if 0 <= row < len(self.scene_model.reference_images) else -1
+        reference = self.scene_model.reference_images[index]
         dialog = ReferenceDialog(reference, self)
         if dialog.exec():
             dialog.apply()
             self._model_changed()
+
+    def toggle_reference_visibility(self) -> None:
+        if not self.scene_model.reference_images:
+            return
+        row = self.references.currentRow()
+        index = row if 0 <= row < len(self.scene_model.reference_images) else -1
+        reference = self.scene_model.reference_images[index]
+        reference.visible = not reference.visible
+        self._model_changed()
+
+    def remove_reference_image(self) -> None:
+        if not self.scene_model.reference_images:
+            return
+        row = self.references.currentRow()
+        index = row if 0 <= row < len(self.scene_model.reference_images) else -1
+        self.scene_model.reference_images.pop(index)
+        self._model_changed()
 
     def move_layer(self, delta: int) -> None:
         object_id = self.canvas.selected_object_id()
@@ -1201,6 +1423,33 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self._refresh_all()
 
+    def load_classroom_example(self, name: str) -> None:
+        if not self._confirm_discard():
+            return
+        code = classroom_code(name)
+        self.scene_model = Scene(title=name)
+        self.sync = SynchronizationController(self.scene_model)
+        with self.sync.changing(ChangeOrigin.CODE):
+            outcome = self.sync.from_code(code)
+        if outcome.applied:
+            self.scene_model = outcome.scene
+            self.scene_model.title = name
+        self.canvas.set_model(self.scene_model)
+        self.canvas.clear_selection()
+        self.history = SceneHistory(self.scene_model.to_dict())
+        self.block_ranges = outcome.block_ranges
+        self._set_code(code)
+        self._show_diagnostics(outcome.diagnostics)
+        self._refresh_layers()
+        self._refresh_references()
+        self.inspector_tabs.setCurrentIndex(0)
+        self.project_path = None
+        self.dirty = True
+        self._update_title()
+        self.statusBar().showMessage(
+            f"Modo Aula: {name} — código editável e Preview OpenGL disponíveis", 7000
+        )
+
     def open_project(self) -> None:
         if not self._confirm_discard():
             return
@@ -1264,7 +1513,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Código exportado em {filename}", 5000)
 
     def preview(self) -> None:
-        dialog = PreviewDialog(generate_code(self.scene_model, ExportOptions(markers=False)), self)
+        code = self.code.toPlainText().strip()
+        dialog = PreviewDialog(
+            code if code else generate_code(self.scene_model, ExportOptions(markers=False)), self
+        )
         dialog.finished.connect(lambda: self._preview_dialogs.remove(dialog))
         self._preview_dialogs.append(dialog)
         dialog.show()

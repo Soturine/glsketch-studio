@@ -15,8 +15,10 @@ from OpenGL.GL import (
     GL_MODELVIEW,
     GL_NEAREST,
     GL_ONE_MINUS_SRC_ALPHA,
+    GL_POINTS,
     GL_POLYGON,
     GL_PROJECTION,
+    GL_QUAD_STRIP,
     GL_QUADS,
     GL_RGBA,
     GL_SRC_ALPHA,
@@ -25,6 +27,7 @@ from OpenGL.GL import (
     GL_TEXTURE_MAG_FILTER,
     GL_TEXTURE_MIN_FILTER,
     GL_TRIANGLE_FAN,
+    GL_TRIANGLE_STRIP,
     GL_TRIANGLES,
     GL_UNSIGNED_BYTE,
     glBegin,
@@ -55,7 +58,16 @@ from OpenGL.GL import (
     glViewport,
 )
 from OpenGL.GLU import gluOrtho2D
-from OpenGL.GLUT import GLUT_BITMAP_HELVETICA_18, glutBitmapCharacter
+from OpenGL.GLUT import (
+    GLUT_BITMAP_8_BY_13,
+    GLUT_BITMAP_9_BY_15,
+    GLUT_BITMAP_HELVETICA_10,
+    GLUT_BITMAP_HELVETICA_12,
+    GLUT_BITMAP_HELVETICA_18,
+    GLUT_BITMAP_TIMES_ROMAN_10,
+    GLUT_BITMAP_TIMES_ROMAN_24,
+    glutBitmapCharacter,
+)
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -64,17 +76,31 @@ from glsketch.domain.geometry import is_convex, triangulate
 from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
 from glsketch.domain.scene import ReferenceImage, Scene
 from glsketch.domain.transforms import bounds, center, transformed_vertices
+from glsketch.text import DEFAULT_GLUT_BITMAP_FONT
 from glsketch.ui.tool_icons import rotation_cursor
 
 _PRIMITIVES = {
+    ObjectKind.POINTS: GL_POINTS,
     ObjectKind.LINE: GL_LINES,
     ObjectKind.LINE_STRIP: GL_LINE_STRIP,
     ObjectKind.LINE_LOOP: GL_LINE_LOOP,
     ObjectKind.RECTANGLE: GL_QUADS,
     ObjectKind.TRIANGLE: GL_TRIANGLES,
+    ObjectKind.TRIANGLE_STRIP: GL_TRIANGLE_STRIP,
+    ObjectKind.QUAD_STRIP: GL_QUAD_STRIP,
     ObjectKind.POLYGON: GL_POLYGON,
     ObjectKind.ELLIPSE: GL_TRIANGLE_FAN,
     ObjectKind.STAR: GL_POLYGON,
+}
+
+_BITMAP_FONTS = {
+    "GLUT_BITMAP_8_BY_13": GLUT_BITMAP_8_BY_13,
+    "GLUT_BITMAP_9_BY_15": GLUT_BITMAP_9_BY_15,
+    "GLUT_BITMAP_TIMES_ROMAN_10": GLUT_BITMAP_TIMES_ROMAN_10,
+    "GLUT_BITMAP_TIMES_ROMAN_24": GLUT_BITMAP_TIMES_ROMAN_24,
+    "GLUT_BITMAP_HELVETICA_10": GLUT_BITMAP_HELVETICA_10,
+    "GLUT_BITMAP_HELVETICA_12": GLUT_BITMAP_HELVETICA_12,
+    "GLUT_BITMAP_HELVETICA_18": GLUT_BITMAP_HELVETICA_18,
 }
 
 
@@ -114,6 +140,7 @@ class OpenGLCanvas(QOpenGLWidget):
     selection_changed = Signal(object)
     tool_changed = Signal(str)
     feedback = Signal(str)
+    color_sampled = Signal(str, object)
     cursor_position = Signal(float, float)
     zoom_changed = Signal(int)
     text_requested = Signal(float, float)
@@ -332,7 +359,11 @@ class OpenGLCanvas(QOpenGLWidget):
                 glColor3f(obj.fill_color.r, obj.fill_color.g, obj.fill_color.b)
                 self._render_text(obj)
         else:
-            line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
+            line_kind = obj.kind in {
+                ObjectKind.POINTS,
+                ObjectKind.LINE,
+                ObjectKind.LINE_STRIP,
+            }
             if obj.fill_enabled and not line_kind:
                 glColor3f(obj.fill_color.r, obj.fill_color.g, obj.fill_color.b)
                 fill_vertices = obj.vertices
@@ -375,8 +406,12 @@ class OpenGLCanvas(QOpenGLWidget):
 
         glRasterPos2f(obj.vertices[0].x, obj.vertices[0].y)
         try:
+            font = _BITMAP_FONTS.get(
+                str(obj.metadata.get("glut_font", DEFAULT_GLUT_BITMAP_FONT)),
+                GLUT_BITMAP_HELVETICA_18,
+            )
             for character in obj.text:
-                glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(character))
+                glutBitmapCharacter(font, ord(character))
         except Exception:
             width = max(2.0, len(obj.text) * 1.5)
             x, y = obj.vertices[0].x, obj.vertices[0].y
@@ -515,6 +550,10 @@ class OpenGLCanvas(QOpenGLWidget):
             return False
         tolerance = self._pick_tolerance()
         vertices = self._transformed_vertices(obj)
+        if obj.kind == ObjectKind.POINTS:
+            return any(
+                hypot(point.x - vertex.x, point.y - vertex.y) <= tolerance for vertex in vertices
+            )
         if obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
             if obj.kind == ObjectKind.LINE_LOOP and _point_in_polygon(point, vertices):
                 return True
@@ -780,6 +819,12 @@ class OpenGLCanvas(QOpenGLWidget):
                     self.current_fill_color = hit.fill_color
                     message = f"Fill capturado: {hit.fill_color.to_hex()}"
                 self._set_selection([hit.id])
+                self.color_sampled.emit(
+                    "stroke" if event.button() == Qt.MouseButton.RightButton else "fill",
+                    hit.stroke_color
+                    if event.button() == Qt.MouseButton.RightButton
+                    else hit.fill_color,
+                )
                 self.feedback.emit(message)
                 return
             if self._tool == "bucket":
