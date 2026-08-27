@@ -62,6 +62,7 @@ class MainWindow(QMainWindow):
         self.block_ranges: dict[str, tuple[int, int]] = {}
         self._syncing_code = False
         self._tool_shortcuts: list[QShortcut] = []
+        self._tool_rows: dict[str, int] = {}
         self._preview_dialogs: list[PreviewDialog] = []
         self.setWindowIcon(application_icon())
         self.setMinimumSize(1100, 700)
@@ -90,6 +91,8 @@ class MainWindow(QMainWindow):
         self.tools.setToolTip("Escolha uma ferramenta e desenhe diretamente no canvas OpenGL")
         for label, value, shortcut in (
             ("Selecionar", "select", "V"),
+            ("Mão", "pan", "H"),
+            ("Zoom", "zoom", "Z"),
             ("Linha", "line", "L"),
             ("Retângulo", "rectangle", "R"),
             ("Quadrado", "square", "Q"),
@@ -102,6 +105,7 @@ class MainWindow(QMainWindow):
             ("Path", "line_loop", "O"),
             ("Texto", "text", "X"),
             ("Balde", "bucket", "B"),
+            ("Conta-gotas", "eyedropper", "C"),
         ):
             self.tools.addItem(label)
             item = self.tools.item(self.tools.count() - 1)
@@ -109,12 +113,13 @@ class MainWindow(QMainWindow):
             item.setData(Qt.ItemDataRole.UserRole, value)
             item.setToolTip(f"{label} — atalho {shortcut}")
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+            self._tool_rows[shortcut] = self.tools.count() - 1
         self.tools.setViewMode(QListView.ViewMode.IconMode)
         self.tools.setResizeMode(QListView.ResizeMode.Adjust)
         self.tools.setMovement(QListView.Movement.Static)
         self.tools.setIconSize(QSize(38, 38))
         self.tools.setGridSize(QSize(96, 72))
-        self.tools.setMinimumHeight(320)
+        self.tools.setMinimumHeight(390)
         self.tools.setSpacing(3)
         self.tools.setWordWrap(True)
         self.tools.setCurrentRow(0)
@@ -129,6 +134,8 @@ class MainWindow(QMainWindow):
         self.layers.itemDoubleClicked.connect(lambda _item: self.rename_selected())
         self.layers.model().rowsMoved.connect(self._layers_reordered)
         left = QWidget()
+        left.setMinimumWidth(260)
+        left.setMaximumWidth(330)
         left_layout = QVBoxLayout(left)
         welcome = QLabel(
             "1. Escolha uma forma.\n2. Arraste no canvas.\n3. Edite pelas alças ou pelo código."
@@ -268,6 +275,8 @@ class MainWindow(QMainWindow):
         code_layout.addWidget(QLabel("Problemas"))
         code_layout.addWidget(self.diagnostics)
         right = QTabWidget()
+        right.setMinimumWidth(300)
+        right.setMaximumWidth(390)
         right.setAccessibleName("Inspetor e código")
         right.addTab(properties_scroll, "Propriedades")
         right.addTab(code_panel, "Código")
@@ -328,7 +337,7 @@ class MainWindow(QMainWindow):
         root.addWidget(left)
         root.addWidget(center)
         root.addWidget(right)
-        root.setSizes([248, 900, 350])
+        root.setSizes([320, 800, 350])
         self.setCentralWidget(root)
 
     @staticmethod
@@ -414,6 +423,18 @@ class MainWindow(QMainWindow):
         toolbar.setMovable(False)
         toolbar.setIconSize(QSize(22, 22))
         self.addToolBar(toolbar)
+        brand = QWidget()
+        brand_layout = QHBoxLayout(brand)
+        brand_layout.setContentsMargins(2, 0, 10, 0)
+        brand_icon = QLabel()
+        brand_icon.setPixmap(application_icon().pixmap(QSize(24, 24)))
+        brand_icon.setAccessibleName("Raposa GLSketch Studio")
+        brand_layout.addWidget(brand_icon)
+        brand_label = QLabel(f"GLSketch v{display_version()}")
+        brand_label.setObjectName("BrandBadge")
+        brand_layout.addWidget(brand_label)
+        toolbar.addWidget(brand)
+        toolbar.addSeparator()
         action_icons = {
             "Novo": QStyle.StandardPixmap.SP_FileIcon,
             "Abrir…": QStyle.StandardPixmap.SP_DialogOpenButton,
@@ -430,9 +451,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction(self._action("Atalhos", self.open_shortcuts))
         help_menu.addAction(self._action("Documentação", self.open_documentation))
         help_menu.addAction(self._action("Repositório no GitHub", self.open_repository))
-        for row, key in enumerate(
-            ("V", "L", "R", "Q", "T", "E", "S", "F", "P", "I", "O", "X", "B")
-        ):
+        for key, row in self._tool_rows.items():
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda row=row: self.tools.setCurrentRow(row))
             self._tool_shortcuts.append(shortcut)

@@ -50,6 +50,17 @@ def tool_icon(name: str, size: int = 40) -> QIcon:
         path.closeSubpath()
         painter.setBrush(QColor("#ffffff"))
         painter.drawPath(path)
+    elif name == "pan":
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawRoundedRect(QRectF(11, 13, 18, 19), 6, 6)
+        for x in (13, 18, 23, 28):
+            painter.drawLine(QPointF(x, 16), QPointF(x, 8 if x != 28 else 13))
+    elif name == "zoom":
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QRectF(7, 6, 21, 21))
+        painter.drawLine(QPointF(25, 25), QPointF(34, 34))
+        painter.drawLine(QPointF(12, 16.5), QPointF(23, 16.5))
+        painter.drawLine(QPointF(17.5, 11), QPointF(17.5, 22))
     elif name == "line":
         painter.drawLine(QPointF(7, 32), QPointF(33, 8))
         painter.setBrush(BLUE)
@@ -105,6 +116,15 @@ def tool_icon(name: str, size: int = 40) -> QIcon:
         painter.drawLine(QPointF(25, 27), QPointF(32, 33))
         painter.setBrush(BLUE)
         painter.drawEllipse(QPointF(33, 34), 2.5, 2.5)
+    elif name == "eyedropper":
+        painter.setBrush(QColor("#ffffff"))
+        painter.save()
+        painter.translate(20, 20)
+        painter.rotate(45)
+        painter.drawRoundedRect(QRectF(-4, -14, 8, 24), 3, 3)
+        painter.drawLine(QPointF(-4, 6), QPointF(-8, 14))
+        painter.drawLine(QPointF(4, 6), QPointF(8, 14))
+        painter.restore()
     else:
         painter.setBrush(AMBER)
         painter.drawEllipse(QRectF(8, 8, 24, 24))

@@ -124,6 +124,7 @@ class OpenGLCanvas(QOpenGLWidget):
         self._active_vertex: int | None = None
         self._keep_tool_active = False
         self.current_fill_color = Color(0.18, 0.55, 0.96)
+        self.current_stroke_color = Color(0.08, 0.12, 0.18)
         self._start: Point | None = None
         self._hover: Point | None = None
         self._pending_points: list[Point] = []
@@ -544,9 +545,15 @@ class OpenGLCanvas(QOpenGLWidget):
         self._vertex_mode = False
         self._pending_points.clear()
         self._close_pending = False
-        self.setCursor(
-            Qt.CursorShape.ArrowCursor if tool == "select" else Qt.CursorShape.CrossCursor
+        cursor = (
+            Qt.CursorShape.ArrowCursor
+            if tool == "select"
+            else Qt.CursorShape.OpenHandCursor
+            if tool == "pan"
+            else Qt.CursorShape.CrossCursor
         )
+        self.setCursor(cursor)
+        self.tool_changed.emit(tool)
         self.update()
 
     def set_model(self, model: Scene) -> None:
@@ -643,13 +650,19 @@ class OpenGLCanvas(QOpenGLWidget):
         disable_snap = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
         point = self._screen_to_world(event.position(), snap=not disable_snap)
         if event.button() == Qt.MouseButton.MiddleButton or (
-            event.button() == Qt.MouseButton.LeftButton and self._space_down
+            event.button() == Qt.MouseButton.LeftButton
+            and (self._space_down or self._tool == "pan")
         ):
             self._pan_start = event.position()
             self._pan_origin = (self._pan_x, self._pan_y)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             return
         if event.button() != Qt.MouseButton.LeftButton:
+            return
+        if self._tool == "zoom":
+            factor = 1 / 1.25 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.25
+            self.set_zoom(self._zoom * factor)
+            self.feedback.emit(f"Zoom: {self.zoom_percent()}%")
             return
         handle = self._handle_at(point) if self._selected_ids else None
         if self._vertex_mode and handle != "rotation":
@@ -682,6 +695,15 @@ class OpenGLCanvas(QOpenGLWidget):
                     return
         hit = self._hit_test(point)
         if hit:
+            if self._tool == "eyedropper":
+                self.current_fill_color = hit.fill_color
+                self.current_stroke_color = hit.stroke_color
+                self._set_selection([hit.id])
+                self.feedback.emit(
+                    f"Cores copiadas: fill {hit.fill_color.to_hex()}, "
+                    f"stroke {hit.stroke_color.to_hex()}"
+                )
+                return
             if self._tool == "bucket":
                 if not hit.is_closed_path:
                     self.feedback.emit(
@@ -895,7 +917,10 @@ class OpenGLCanvas(QOpenGLWidget):
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.MiddleButton or self._pan_start is not None:
             self._pan_start = None
-            self.unsetCursor()
+            if self._tool == "pan":
+                self.setCursor(Qt.CursorShape.OpenHandCursor)
+            else:
+                self.unsetCursor()
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
@@ -1059,9 +1084,14 @@ class OpenGLCanvas(QOpenGLWidget):
         elif self._hit_test(point):
             self.setCursor(Qt.CursorShape.SizeAllCursor)
         else:
-            self.setCursor(
-                Qt.CursorShape.ArrowCursor if self._tool == "select" else Qt.CursorShape.CrossCursor
+            cursor = (
+                Qt.CursorShape.ArrowCursor
+                if self._tool == "select"
+                else Qt.CursorShape.OpenHandCursor
+                if self._tool == "pan"
+                else Qt.CursorShape.CrossCursor
             )
+            self.setCursor(cursor)
 
 
 CanvasView = OpenGLCanvas

@@ -30,6 +30,7 @@ QLabel#WelcomeCard {
 }
 QLabel#SectionHeading { color: #475569; font-weight: 700; padding: 6px 2px 2px 2px; }
 QLabel#AboutTitle { color: #172033; font-size: 22px; font-weight: 700; }
+QLabel#BrandBadge { color: #172033; font-weight: 700; padding-right: 6px; }
 QGroupBox {
     background: #ffffff; border: 1px solid #dbe2ea; border-radius: 8px;
     margin-top: 12px; padding: 10px 8px 8px 8px; font-weight: 600; color: #475569;

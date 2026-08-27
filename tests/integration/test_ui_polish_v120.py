@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QGroupBox
@@ -55,5 +57,26 @@ def test_geometry_button_toggles_open_and_closed_paths() -> None:
     assert window.path_button.text() == "Abrir caminho"
     window.toggle_path()
     assert path.kind == ObjectKind.LINE_STRIP
+    window.dirty = False
+    window.close()
+
+
+def test_toolbox_exposes_complete_labels_for_navigation_and_color_tools() -> None:
+    window = _window()
+    labels = [window.tools.item(row).text() for row in range(window.tools.count())]
+    assert {"Selecionar", "Mão", "Zoom", "Elipse", "Path", "Conta-gotas"} <= set(labels)
+    assert all(window.tools.item(row).toolTip() for row in range(window.tools.count()))
+    window.dirty = False
+    window.close()
+
+
+@pytest.mark.parametrize("size", [(1366, 768), (1440, 900), (1920, 1080)])
+def test_layout_preserves_a_dominant_canvas_at_supported_sizes(size: tuple[int, int]) -> None:
+    window = _window()
+    window.resize(*size)
+    window.show()
+    QApplication.processEvents()
+    assert window.canvas.width() >= window.tools.width() * 2
+    assert window.canvas.height() >= 500
     window.dirty = False
     window.close()

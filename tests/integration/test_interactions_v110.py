@@ -241,3 +241,21 @@ def test_rotation_remains_available_during_vertex_edit_as_one_history_step() -> 
     assert parsed.scene.objects[0].rotation == pytest.approx(-90)
     window.dirty = False
     window.close()
+
+
+def test_vector_eyedropper_copies_object_colors_without_mutating_scene() -> None:
+    _app()
+    rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 30))
+    rectangle.fill_color = Color.from_hex("#E94D25")
+    rectangle.stroke_color = Color.from_hex("#172033")
+    scene = Scene(objects=[rectangle])
+    before = scene.to_dict()
+    canvas = OpenGLCanvas(scene)
+    canvas.resize(600, 600)
+    canvas.set_tool("eyedropper")
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, Point(20, 20))))
+    assert canvas.current_fill_color == rectangle.fill_color
+    assert canvas.current_stroke_color == rectangle.stroke_color
+    assert canvas.selected_object_id() == rectangle.id
+    assert scene.to_dict() == before
+    canvas.close()
