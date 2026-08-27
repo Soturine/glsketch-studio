@@ -360,7 +360,19 @@ class OpenGLCanvas(QOpenGLWidget):
         glBegin(GL_LINE_STRIP)
         for point in self._pending_points:
             glVertex2f(point.x, point.y)
+        if self._hover:
+            glVertex2f(self._hover.x, self._hover.y)
         glEnd()
+        if self._close_pending:
+            first = self._pending_points[0]
+            size = self._pick_tolerance() * 0.8
+            glColor3f(0.10, 0.70, 0.35)
+            glBegin(GL_QUADS)
+            glVertex2f(first.x - size, first.y - size)
+            glVertex2f(first.x + size, first.y - size)
+            glVertex2f(first.x + size, first.y + size)
+            glVertex2f(first.x - size, first.y + size)
+            glEnd()
 
     def _render_drag_preview(self) -> None:
         if self._start is None or self._hover is None or self._start == self._hover:
@@ -513,6 +525,7 @@ class OpenGLCanvas(QOpenGLWidget):
         self._tool = tool
         self._vertex_mode = False
         self._pending_points.clear()
+        self._close_pending = False
         self.setCursor(
             Qt.CursorShape.ArrowCursor if tool == "select" else Qt.CursorShape.CrossCursor
         )
@@ -744,6 +757,18 @@ class OpenGLCanvas(QOpenGLWidget):
             self._pan_y = self._pan_origin[1] + delta.y() / max(1, self.height()) * (top - bottom)
             self.update()
             return
+        if self._tool in {"polygon", "line_strip", "line_loop"} and self._pending_points:
+            self._hover = raw
+            was_close = self._close_pending
+            self._close_pending = (
+                len(self._pending_points) >= 3
+                and hypot(raw.x - self._pending_points[0].x, raw.y - self._pending_points[0].y)
+                <= self._pick_tolerance() * 1.5
+            )
+            if self._close_pending and not was_close:
+                self.feedback.emit("Fechar caminho")
+            self.update()
+            return
         if self._rotate_data:
             start_angle, pivot, originals = self._rotate_data
             delta = degrees(atan2(raw.y - pivot.y, raw.x - pivot.x)) - start_angle
@@ -927,6 +952,7 @@ class OpenGLCanvas(QOpenGLWidget):
             self._marquee_start = None
             self._start = self._hover = None
             self._pending_points.clear()
+            self._close_pending = False
             self.exit_vertex_mode()
             self.update()
         elif event.key() == Qt.Key.Key_Space:
@@ -980,6 +1006,8 @@ class OpenGLCanvas(QOpenGLWidget):
                 kind = ObjectKind.LINE_LOOP
             self.object_created.emit(SceneObject.create(kind, self._pending_points))
         self._pending_points = []
+        self._close_pending = False
+        self._hover = None
         self.update()
 
     def wheelEvent(self, event) -> None:  # noqa: N802

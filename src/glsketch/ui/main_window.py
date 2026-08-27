@@ -299,7 +299,9 @@ class MainWindow(QMainWindow):
             file_menu.addAction(action)
         edit_menu = self.menuBar().addMenu("&Editar")
         edit_menu.addAction(self._action("Desfazer", self.undo, "Ctrl+Z"))
-        edit_menu.addAction(self._action("Refazer", self.redo, "Ctrl+Shift+Z"))
+        redo_action = self._action("Refazer", self.redo)
+        redo_action.setShortcuts([QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")])
+        edit_menu.addAction(redo_action)
         edit_menu.addAction(self._action("Copiar", self.copy, "Ctrl+C"))
         edit_menu.addAction(self._action("Colar", self.paste, "Ctrl+V"))
         edit_menu.addAction(self._action("Duplicar", self.duplicate, "Ctrl+D"))
@@ -933,8 +935,8 @@ class MainWindow(QMainWindow):
         return True
 
     def export_python(self) -> None:
-        selected_id = self.canvas.selected_object_id()
-        dialog = ExportDialog(bool(selected_id), self)
+        selected_ids = self.canvas.selected_object_ids()
+        dialog = ExportDialog(bool(selected_ids), self)
         if not dialog.exec():
             return
         filename, _ = QFileDialog.getSaveFileName(
@@ -944,7 +946,7 @@ class MainWindow(QMainWindow):
             return
         try:
             Path(filename).write_text(
-                generate_code(self.scene_model, dialog.export_options(selected_id)),
+                generate_code(self.scene_model, dialog.export_options(selected_ids)),
                 encoding="utf-8",
             )
         except OSError as error:

@@ -98,14 +98,15 @@ class ExportDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(buttons)
 
-    def export_options(self, selected_id: str | None) -> ExportOptions:
+    def export_options(self, selected_ids: str | list[str] | None) -> ExportOptions:
         scope = self.scope.currentData()
+        ids = [selected_ids] if isinstance(selected_ids, str) else selected_ids or []
         return ExportOptions(
             full_program=scope == "full",
             draw_function_only=scope == "draw",
             markers=self.markers.isChecked(),
             comments=self.comments.isChecked(),
-            selected_ids=frozenset({selected_id}) if scope == "selected" and selected_id else None,
+            selected_ids=frozenset(ids) if scope == "selected" and ids else None,
             prefer_integers=self.integers.isChecked(),
         )
 

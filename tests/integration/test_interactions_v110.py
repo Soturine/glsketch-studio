@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from glsketch.codegen import generate_code
 from glsketch.domain import Color, ObjectKind, Point, Scene, SceneObject, bounds, center
 from glsketch.domain.transforms import transformed_vertices
+from glsketch.parsing import parse_code
 from glsketch.ui.canvas import OpenGLCanvas
 from glsketch.ui.main_window import MainWindow
 
@@ -99,6 +100,10 @@ def test_rotation_uses_object_center_in_code_and_canvas_math() -> None:
     assert "glRotatef(90.0, 0.0, 0.0, 1.0)" in code
     assert "glTranslatef(-70.0, -25.0, 0.0)" in code
     assert center(transformed_vertices(rectangle)) == pytest.approx(original_center)
+    parsed = parse_code(code)
+    assert parsed.valid and parsed.scene
+    assert parsed.scene.objects[0].vertices == rectangle.vertices
+    assert parsed.scene.objects[0].rotation == 90
 
 
 def test_closed_path_fill_and_bucket_semantics() -> None:
