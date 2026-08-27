@@ -3,13 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QColorDialog,
-    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -27,6 +26,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
     QStyle,
+    QTabWidget,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -46,7 +46,7 @@ from glsketch.ui.canvas import CanvasView
 from glsketch.ui.code_editor import CodeEditor
 from glsketch.ui.dialogs import AboutDialog, ExportDialog, PreviewDialog, ReferenceDialog
 from glsketch.ui.theme import APP_STYLESHEET
-from glsketch.ui.tool_icons import tool_icon
+from glsketch.ui.tool_icons import color_swatch_icon, tool_icon
 from glsketch.version import display_version
 
 
@@ -68,10 +68,16 @@ class MainWindow(QMainWindow):
         self.resize(1440, 900)
         self.setStyleSheet(APP_STYLESHEET)
         self._actions: dict[str, QAction] = {}
+        self.status_coordinates = QLabel("X: —    Y: —")
+        self.status_zoom = QLabel("Zoom: 100%")
+        self.status_ready = QLabel("●  Pronto")
+        self.status_ready.setObjectName("ReadyStatus")
+        self.statusBar().addWidget(self.status_coordinates, 1)
+        self.statusBar().addPermanentWidget(self.status_zoom)
+        self.statusBar().addPermanentWidget(self.status_ready)
         self._build_ui()
         self._build_actions()
         self._refresh_all()
-        self.statusBar().showMessage("Pronto — escolha uma forma e desenhe no canvas")
 
     def _build_ui(self) -> None:
         self.canvas = CanvasView(self.scene_model)
@@ -79,7 +85,10 @@ class MainWindow(QMainWindow):
         self.canvas.model_changed.connect(self._model_changed)
         self.canvas.object_selected.connect(self._select_object)
         self.canvas.cursor_position.connect(
-            lambda x, y: self.statusBar().showMessage(f"OpenGL: x={x:.2f}, y={y:.2f}")
+            lambda x, y: self.status_coordinates.setText(f"X: {x:.2f}    Y: {y:.2f}")
+        )
+        self.canvas.zoom_changed.connect(
+            lambda value: self.status_zoom.setText(f"Zoom: {value}%")
         )
         self.canvas.text_requested.connect(self._add_text_at)
         self.canvas.feedback.connect(lambda message: self.statusBar().showMessage(message, 5000))
@@ -96,12 +105,10 @@ class MainWindow(QMainWindow):
             ("Retângulo", "rectangle", "R"),
             ("Quadrado", "square", "Q"),
             ("Triângulo", "triangle", "T"),
-            ("Elipse", "ellipse", "E"),
+            ("Círculo / Elipse", "ellipse", "E"),
             ("Estrela", "star", "S"),
-            ("Lápis livre", "pencil", "F"),
             ("Polígono", "polygon", "P"),
-            ("Linha contínua", "line_strip", "I"),
-            ("Path", "line_loop", "O"),
+            ("Lápis livre", "pencil", "F"),
             ("Texto", "text", "X"),
             ("Balde", "bucket", "B"),
             ("Conta-gotas", "eyedropper", "C"),
@@ -110,14 +117,17 @@ class MainWindow(QMainWindow):
             item = self.tools.item(self.tools.count() - 1)
             item.setIcon(tool_icon(value))
             item.setData(Qt.ItemDataRole.UserRole, value)
-            item.setToolTip(f"{label} — atalho {shortcut}")
+            tooltip = f"{label} — atalho {shortcut}"
+            if value == "eyedropper":
+                tooltip += "; clique esquerdo captura fill, direito captura stroke"
+            item.setToolTip(tooltip)
             item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            item.setSizeHint(QSize(0, 40))
+            item.setSizeHint(QSize(0, 30))
             self._tool_rows[shortcut] = self.tools.count() - 1
         self.tools.setViewMode(QListView.ViewMode.ListMode)
         self.tools.setResizeMode(QListView.ResizeMode.Adjust)
         self.tools.setMovement(QListView.Movement.Static)
-        self.tools.setIconSize(QSize(26, 26))
+        self.tools.setIconSize(QSize(22, 22))
         self.tools.setGridSize(QSize())
         self.tools.setMinimumHeight(460)
         self.tools.setMaximumHeight(470)
@@ -150,16 +160,14 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(layers_heading)
         left_layout.addWidget(self.layers, 1)
         layer_buttons = QHBoxLayout()
-        for text, tooltip, slot in (
-            ("↑", "Subir camada", lambda: self.move_layer(1)),
-            ("↓", "Descer camada", lambda: self.move_layer(-1)),
-            ("◉", "Mostrar ou ocultar camada", self.toggle_selected_visibility),
-            ("◇", "Bloquear ou desbloquear camada", self.toggle_selected_lock),
-            ("✎", "Renomear camada", self.rename_selected),
-            ("⧉", "Duplicar", self.duplicate),
-            ("×", "Excluir", self.delete_selected),
+        for standard_icon, tooltip, slot in (
+            (QStyle.StandardPixmap.SP_FileDialogNewFolder, "Duplicar camada", self.duplicate),
+            (QStyle.StandardPixmap.SP_ArrowUp, "Subir camada", lambda: self.move_layer(1)),
+            (QStyle.StandardPixmap.SP_ArrowDown, "Descer camada", lambda: self.move_layer(-1)),
+            (QStyle.StandardPixmap.SP_TrashIcon, "Excluir camada", self.delete_selected),
         ):
-            button = QPushButton(text)
+            button = QPushButton()
+            button.setIcon(self.style().standardIcon(standard_icon))
             button.setToolTip(tooltip)
             button.setAccessibleName(tooltip)
             button.clicked.connect(slot)
@@ -192,10 +200,10 @@ class MainWindow(QMainWindow):
         self.locked_check = QCheckBox()
         self.fill_enabled_check = QCheckBox("Preenchida")
         self.stroke_enabled_check = QCheckBox("Com borda")
-        self.fill_button = QPushButton("Fill  ■")
+        self.fill_button = QPushButton("Fill  ■  ▾")
         self.fill_button.setAccessibleName("Cor de preenchimento")
         self.fill_button.clicked.connect(self._choose_color)
-        self.stroke_button = QPushButton("Stroke  ■")
+        self.stroke_button = QPushButton("Stroke  ■  ▾")
         self.stroke_button.setAccessibleName("Cor do contorno")
         self.stroke_button.clicked.connect(self._choose_stroke_color)
         self.stroke_width_spin = self._spin(0.1, 100, 1.0)
@@ -260,21 +268,32 @@ class MainWindow(QMainWindow):
         properties_scroll = QScrollArea()
         properties_scroll.setWidgetResizable(True)
         properties_scroll.setWidget(self.properties)
-        code_panel = QWidget()
-        code_panel.setMinimumWidth(320)
-        code_panel.setMaximumWidth(430)
-        code_panel.setObjectName("CodePanel")
-        code_layout = QVBoxLayout(code_panel)
-        code_layout.setContentsMargins(8, 8, 8, 8)
+        right_panel = QWidget()
+        right_panel.setMinimumWidth(320)
+        right_panel.setMaximumWidth(430)
+        right_panel.setObjectName("CodePanel")
+        code_layout = QVBoxLayout(right_panel)
+        code_layout.setContentsMargins(0, 8, 0, 0)
         code_heading = QLabel("Código OpenGL")
         code_heading.setObjectName("PanelTitle")
         code_layout.addWidget(code_heading)
-        code_layout.addWidget(self.code, 1)
-        code_layout.addWidget(self.diagnostics)
-        self.code_panel = code_panel
+        code_tab = QWidget()
+        code_tab_layout = QVBoxLayout(code_tab)
+        code_tab_layout.setContentsMargins(8, 8, 8, 8)
+        code_tab_layout.addWidget(self.code, 1)
+        code_tab_layout.addWidget(self.diagnostics)
+        inspector = QTabWidget()
+        inspector.setAccessibleName("Código e propriedades")
+        inspector.addTab(code_tab, "Código")
+        inspector.addTab(properties_scroll, "Propriedades")
+        inspector.setCurrentIndex(0)
+        code_layout.addWidget(inspector, 1)
+        self.inspector_tabs = inspector
+        self.code_panel = right_panel
 
         context_bar = QWidget()
         context_bar.setObjectName("ContextBar")
+        context_bar.setFixedHeight(50)
         context_layout = QHBoxLayout(context_bar)
         context_layout.setContentsMargins(8, 4, 8, 4)
         for label, control in (
@@ -285,25 +304,34 @@ class MainWindow(QMainWindow):
             ("Rotação", self.rotation_spin),
         ):
             quick = QWidget()
+            quick.setObjectName("QuickProperty")
             quick_layout = QHBoxLayout(quick)
             quick_layout.setContentsMargins(0, 0, 0, 0)
             quick_layout.setSpacing(4)
-            quick_layout.addWidget(QLabel(label))
+            quick_label = QLabel(label)
+            quick_label.setObjectName("QuickLabel")
+            quick_layout.addWidget(quick_label)
             control.setFixedWidth(78)
+            control.setFixedHeight(30)
             quick_layout.addWidget(control)
             context_layout.addWidget(quick)
-        self.fill_button.setFixedWidth(64)
-        self.stroke_button.setFixedWidth(78)
+        self.fill_button.setFixedWidth(76)
+        self.stroke_button.setFixedWidth(88)
         self.stroke_width_spin.setFixedWidth(62)
         self.vertices_button.setFixedWidth(72)
+        for button in (self.fill_button, self.stroke_button, self.vertices_button):
+            button.setFixedHeight(30)
         context_layout.addWidget(self.fill_button)
         context_layout.addWidget(self.stroke_button)
+        thickness_label = QLabel("Espessura")
+        thickness_label.setObjectName("QuickLabel")
+        context_layout.addWidget(thickness_label)
         context_layout.addWidget(self.stroke_width_spin)
         context_layout.addWidget(self.vertices_button)
         more_button = QToolButton()
         more_button.setText("⋮")
         more_button.setToolTip("Abrir propriedades avançadas")
-        more_button.clicked.connect(lambda: self.properties_dock.show())
+        more_button.clicked.connect(lambda: self.inspector_tabs.setCurrentIndex(1))
         context_layout.addWidget(more_button)
         context_layout.addStretch(1)
         center = QWidget()
@@ -311,17 +339,33 @@ class MainWindow(QMainWindow):
         center_layout.setContentsMargins(0, 0, 0, 0)
         center_layout.addWidget(context_bar)
         center_layout.addWidget(self.canvas, 1)
+        self.canvas_nav = QWidget(self.canvas)
+        self.canvas_nav.setObjectName("CanvasNav")
+        canvas_nav_layout = QHBoxLayout(self.canvas_nav)
+        canvas_nav_layout.setContentsMargins(6, 4, 6, 4)
+        canvas_nav_layout.setSpacing(2)
+        for text, tooltip, slot in (
+            ("", "Ferramenta Mão", lambda: self.canvas.set_tool("pan")),
+            ("−", "Diminuir zoom", lambda: self.canvas.set_zoom(self.canvas._zoom / 1.2)),
+            ("100%", "Zoom 100%", self.canvas.set_zoom_100),
+            ("+", "Aumentar zoom", lambda: self.canvas.set_zoom(self.canvas._zoom * 1.2)),
+            ("⛶", "Ajustar canvas", self.fit_canvas),
+        ):
+            button = QPushButton(text)
+            if tooltip == "Ferramenta Mão":
+                button.setIcon(tool_icon("pan", 22))
+            button.setToolTip(tooltip)
+            button.clicked.connect(slot)
+            canvas_nav_layout.addWidget(button)
+        self.canvas_nav.adjustSize()
+        self.canvas.installEventFilter(self)
+        self._position_canvas_nav()
         root = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(left)
         root.addWidget(center)
-        root.addWidget(code_panel)
+        root.addWidget(right_panel)
         root.setSizes([250, 850, 350])
         self.setCentralWidget(root)
-        self.properties_dock = QDockWidget("Propriedades avançadas", self)
-        self.properties_dock.setObjectName("AdvancedPropertiesDock")
-        self.properties_dock.setWidget(properties_scroll)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.properties_dock)
-        self.properties_dock.hide()
 
     @staticmethod
     def _spin(minimum: float = -10000, maximum: float = 10000, value: float = 0) -> QDoubleSpinBox:
@@ -330,6 +374,22 @@ class MainWindow(QMainWindow):
         spin.setDecimals(3)
         spin.setValue(value)
         return spin
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.canvas and event.type() == QEvent.Type.Resize:
+            QTimer.singleShot(0, self._position_canvas_nav)
+        return super().eventFilter(watched, event)
+
+    def _position_canvas_nav(self) -> None:
+        if not hasattr(self, "canvas_nav"):
+            return
+        self.canvas_nav.adjustSize()
+        margin = 18
+        self.canvas_nav.move(
+            max(margin, self.canvas.width() - self.canvas_nav.width() - margin),
+            max(margin, self.canvas.height() - self.canvas_nav.height() - margin),
+        )
+        self.canvas_nav.raise_()
 
     def _action(self, text: str, slot, shortcut: str | None = None) -> QAction:
         action = QAction(text, self)
@@ -392,6 +452,17 @@ class MainWindow(QMainWindow):
         insert_menu.addAction(
             self._action("Configurar imagem de referência…", self.edit_reference_image)
         )
+        advanced_tools = insert_menu.addMenu("Ferramentas avançadas")
+        advanced_tools.addAction(
+            self._action("Polilinha", lambda: self.canvas.set_tool("line_strip"), "I")
+        )
+        advanced_tools.addAction(
+            self._action(
+                "Contorno fechado",
+                lambda: self.canvas.set_tool("line_loop"),
+                "O",
+            )
+        )
         layer_menu = self.menuBar().addMenu("&Camada")
         layer_menu.addAction(self._action("Trazer para frente", lambda: self.move_layer(1)))
         layer_menu.addAction(self._action("Enviar para trás", lambda: self.move_layer(-1)))
@@ -403,15 +474,24 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self._action("Alternar grade", self.toggle_grid))
         view_menu.addAction(self._action("Alternar snap", self.toggle_snap))
         view_menu.addSeparator()
-        self.properties_dock.toggleViewAction().setText("Propriedades avançadas")
-        view_menu.addAction(self.properties_dock.toggleViewAction())
+        view_menu.addAction(
+            self._action("Mostrar código", lambda: self.inspector_tabs.setCurrentIndex(0))
+        )
+        view_menu.addAction(
+            self._action("Mostrar propriedades", lambda: self.inspector_tabs.setCurrentIndex(1))
+        )
         grade_action = self._action("Grade", self.toggle_grid)
         snap_action = self._action("Snap", self.toggle_snap)
+        grade_action.setCheckable(True)
+        grade_action.setChecked(self.scene_model.canvas.show_grid)
+        snap_action.setCheckable(True)
+        snap_action.setChecked(self.scene_model.canvas.snap_to_grid)
         toolbar = QToolBar("Principal")
         toolbar.setMovable(False)
         toolbar.setIconSize(QSize(22, 22))
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
+        self.main_toolbar = toolbar
         action_icons = {
             "Novo": QStyle.StandardPixmap.SP_FileIcon,
             "Abrir…": QStyle.StandardPixmap.SP_DialogOpenButton,
@@ -419,15 +499,19 @@ class MainWindow(QMainWindow):
             "Desfazer": QStyle.StandardPixmap.SP_ArrowBack,
             "Refazer": QStyle.StandardPixmap.SP_ArrowForward,
             "Exportar Python…": QStyle.StandardPixmap.SP_ArrowDown,
-            "Preview OpenGL": QStyle.StandardPixmap.SP_MediaPlay,
         }
         for name, standard_icon in action_icons.items():
             self._actions[name].setIcon(self.style().standardIcon(standard_icon))
+        self._actions["Preview OpenGL"].setIcon(tool_icon("preview", 24))
+        grade_action.setIcon(tool_icon("grid", 24))
+        snap_action.setIcon(tool_icon("snap", 24))
         for name in ("Novo", "Abrir…", "Salvar"):
             toolbar.addAction(self._actions[name])
         toolbar.addSeparator()
         toolbar.addAction(self._actions["Desfazer"])
         toolbar.addAction(self._actions["Refazer"])
+        toolbar.addSeparator()
+        toolbar.addAction(self._actions["Preview OpenGL"])
         toolbar.addSeparator()
         toolbar.addAction(grade_action)
         toolbar.addAction(snap_action)
@@ -455,6 +539,8 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(zoom_controls)
         rotate_button = QToolButton()
         rotate_button.setText("Girar ▾")
+        rotate_button.setIcon(tool_icon("rotate", 22))
+        rotate_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         rotate_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         rotate_menu = QMenu(rotate_button)
         for text, slot in (
@@ -467,6 +553,8 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(rotate_button)
         mirror_button = QToolButton()
         mirror_button.setText("Espelhar ▾")
+        mirror_button.setIcon(tool_icon("mirror", 22))
+        mirror_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         mirror_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         mirror_menu = QMenu(mirror_button)
         mirror_menu.addAction("Horizontalmente", lambda: self.flip_selected(True))
@@ -520,12 +608,12 @@ class MainWindow(QMainWindow):
         self.layers.blockSignals(True)
         self.layers.clear()
         for obj in reversed(self.scene_model.objects):
-            state = "●" if obj.visible else "○"
-            lock = " ◆" if obj.locked else ""
-            self.layers.addItem(f"{state}{lock}  {obj.name}")
+            state = "◉" if obj.visible else "○"
+            lock = "  ◆" if obj.locked else ""
+            self.layers.addItem(f"{state}  {obj.name}{lock}")
             item = self.layers.item(self.layers.count() - 1)
             item.setData(Qt.ItemDataRole.UserRole, obj.id)
-            item.setIcon(tool_icon(obj.kind.value, 28))
+            item.setIcon(color_swatch_icon(obj.fill_color.to_hex(), visible=obj.visible))
             item.setToolTip(
                 f"{obj.name} — {'visível' if obj.visible else 'oculta'}, "
                 f"{'bloqueada' if obj.locked else 'editável'}; duplo clique para renomear"
@@ -663,7 +751,7 @@ class MainWindow(QMainWindow):
     def _set_color_button(button: QPushButton, color: Color) -> None:
         value = color.to_hex()
         prefix = "Fill" if "preenchimento" in button.accessibleName().lower() else "Stroke"
-        button.setText(f"{prefix}  ■")
+        button.setText(f"{prefix}  ■  ▾")
         button.setToolTip(f"{prefix}: {value} — clique para alterar")
         button.setStyleSheet(f"color: {value}; font-weight: 700;")
 
@@ -759,22 +847,35 @@ class MainWindow(QMainWindow):
 
     def _choose_color(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
-        if not obj:
-            return
-        color = QColorDialog.getColor(QColor(obj.fill_color.to_hex()), self, "Cor de preenchimento")
+        current = obj.fill_color if obj else self.canvas.current_fill_color
+        color = QColorDialog.getColor(QColor(current.to_hex()), self, "Cor de preenchimento")
         if color.isValid():
-            obj.fill_color = Color.from_hex(color.name())
-            self.canvas.current_fill_color = obj.fill_color
-            self._model_changed(obj.id)
+            selected = Color.from_hex(color.name())
+            self.canvas.current_fill_color = selected
+            self._set_color_button(self.fill_button, selected)
+            if obj and self.canvas._tool != "bucket":
+                obj.fill_color = selected
+                self._model_changed(obj.id)
+            else:
+                self.statusBar().showMessage(
+                    f"Cor do Balde definida: {selected.to_hex()}", 4000
+                )
 
     def _choose_stroke_color(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
-        if not obj:
-            return
-        color = QColorDialog.getColor(QColor(obj.stroke_color.to_hex()), self, "Cor do contorno")
+        current = obj.stroke_color if obj else self.canvas.current_stroke_color
+        color = QColorDialog.getColor(QColor(current.to_hex()), self, "Cor do contorno")
         if color.isValid():
-            obj.stroke_color = Color.from_hex(color.name())
-            self._model_changed(obj.id)
+            selected = Color.from_hex(color.name())
+            self.canvas.current_stroke_color = selected
+            self._set_color_button(self.stroke_button, selected)
+            if obj and self.canvas._tool != "eyedropper":
+                obj.stroke_color = selected
+                self._model_changed(obj.id)
+            else:
+                self.statusBar().showMessage(
+                    f"Cor de stroke ativa: {selected.to_hex()}", 4000
+                )
 
     def edit_vertices(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
@@ -1032,10 +1133,16 @@ class MainWindow(QMainWindow):
 
     def toggle_grid(self) -> None:
         self.scene_model.canvas.show_grid = not self.scene_model.canvas.show_grid
+        action = self._actions.get("Grade")
+        if action is not None:
+            action.setChecked(self.scene_model.canvas.show_grid)
         self._model_changed()
 
     def toggle_snap(self) -> None:
         self.scene_model.canvas.snap_to_grid = not self.scene_model.canvas.snap_to_grid
+        action = self._actions.get("Snap")
+        if action is not None:
+            action.setChecked(self.scene_model.canvas.snap_to_grid)
         self._model_changed()
 
     def fit_canvas(self) -> None:

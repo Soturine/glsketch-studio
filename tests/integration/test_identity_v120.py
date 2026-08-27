@@ -40,13 +40,14 @@ def test_about_shows_public_author_version_and_runtime() -> None:
     dialog.close()
 
 
-def test_fox_assets_code_panel_and_advanced_properties_are_available() -> None:
+def test_fox_assets_code_first_and_properties_tabs_are_available() -> None:
     _app()
     assert icon_path().is_file()
     assert not application_icon().isNull()
     window = MainWindow()
     assert window.code_panel.isVisibleTo(window)
-    assert window.properties_dock.isHidden()
-    assert window.properties_dock.windowTitle() == "Propriedades avançadas"
+    assert window.inspector_tabs.currentIndex() == 0
+    assert window.inspector_tabs.tabText(0) == "Código"
+    assert window.inspector_tabs.tabText(1) == "Propriedades"
     window.dirty = False
     window.close()

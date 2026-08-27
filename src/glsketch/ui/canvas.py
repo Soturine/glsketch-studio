@@ -60,6 +60,7 @@ from glsketch.domain.geometry import is_convex, triangulate
 from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
 from glsketch.domain.scene import ReferenceImage, Scene
 from glsketch.domain.transforms import bounds, center, transformed_vertices
+from glsketch.ui.tool_icons import rotation_cursor
 
 _PRIMITIVES = {
     ObjectKind.LINE: GL_LINES,
@@ -110,6 +111,7 @@ class OpenGLCanvas(QOpenGLWidget):
     tool_changed = Signal(str)
     feedback = Signal(str)
     cursor_position = Signal(float, float)
+    zoom_changed = Signal(int)
     text_requested = Signal(float, float)
 
     def __init__(self, model: Scene, parent=None) -> None:
@@ -143,6 +145,7 @@ class OpenGLCanvas(QOpenGLWidget):
         self._space_down = False
         self._temporary_tool: str | None = None
         self._close_pending = False
+        self._hover_rotation_corner: str | None = None
         self._textures: dict[str, tuple[int, int, int]] = {}
 
     def initializeGL(self) -> None:  # noqa: N802
@@ -430,20 +433,34 @@ class OpenGLCanvas(QOpenGLWidget):
         glEnd()
         size = self._pick_tolerance() * 0.55
         pivot = Point((left + right) / 2, (bottom + top) / 2)
-        rotation = self._rotation_handle((left, right, bottom, top))
-        glBegin(GL_LINES)
-        glVertex2f(pivot.x, top)
-        glVertex2f(rotation.x, rotation.y)
-        glVertex2f(pivot.x - size * 1.5, pivot.y)
-        glVertex2f(pivot.x + size * 1.5, pivot.y)
-        glVertex2f(pivot.x, pivot.y - size * 1.5)
-        glVertex2f(pivot.x, pivot.y + size * 1.5)
-        glEnd()
-        glBegin(GL_LINE_LOOP)
-        for index in range(16):
-            angle = index * 2 * pi / 16
-            glVertex2f(pivot.x + cos(angle) * size, pivot.y + sin(angle) * size)
-        glEnd()
+        if self._pivot_is_visible():
+            glBegin(GL_LINES)
+            glVertex2f(pivot.x - size * 1.5, pivot.y)
+            glVertex2f(pivot.x + size * 1.5, pivot.y)
+            glVertex2f(pivot.x, pivot.y - size * 1.5)
+            glVertex2f(pivot.x, pivot.y + size * 1.5)
+            glEnd()
+            glBegin(GL_LINE_LOOP)
+            for index in range(16):
+                angle = index * 2 * pi / 16
+                glVertex2f(pivot.x + cos(angle) * size, pivot.y + sin(angle) * size)
+            glEnd()
+        if self._hover_rotation_corner:
+            corner = self._handle_points((left, right, bottom, top))[
+                self._hover_rotation_corner
+            ]
+            start = {
+                "top_right": 0,
+                "top_left": 90,
+                "bottom_left": 180,
+                "bottom_right": 270,
+            }[self._hover_rotation_corner]
+            radius = size * 3.1
+            glBegin(GL_LINE_STRIP)
+            for index in range(13):
+                angle = (start + index * 7.5) * pi / 180
+                glVertex2f(corner.x + cos(angle) * radius, corner.y + sin(angle) * radius)
+            glEnd()
         handles = (
             self._transformed_vertices(selected[0])
             if self._vertex_mode and len(selected) == 1
@@ -456,14 +473,6 @@ class OpenGLCanvas(QOpenGLWidget):
             glVertex2f(point.x + size, point.y + size)
             glVertex2f(point.x - size, point.y + size)
             glEnd()
-        glBegin(GL_POLYGON)
-        for index in range(16):
-            angle = index * 2 * pi / 16
-            glVertex2f(
-                rotation.x + cos(angle) * size * 1.35,
-                rotation.y + sin(angle) * size * 1.35,
-            )
-        glEnd()
 
     def _transformed_vertices(self, obj: SceneObject) -> list[Point]:
         return transformed_vertices(obj)
@@ -511,27 +520,21 @@ class OpenGLCanvas(QOpenGLWidget):
             "top_right": Point(right, top),
         }
 
-    def _rotation_handle(self, box: tuple[float, float, float, float]) -> Point:
-        left, right, _bottom, top = box
-        return Point((left + right) / 2, top + self._pick_tolerance() * 3)
-
     def _selection_bounds(self) -> tuple[float, float, float, float] | None:
         vertices = [
             point for obj in self.selected_objects() for point in self._transformed_vertices(obj)
         ]
         return bounds(vertices) if vertices else None
 
+    def _pivot_is_visible(self) -> bool:
+        return self._rotate_data is not None
+
     def _handle_at(self, point: Point) -> str | None:
         box = self._selection_bounds()
         if not box:
             return None
         tolerance = self._pick_tolerance() * 1.4
-        if (
-            hypot(point.x - self._rotation_handle(box).x, point.y - self._rotation_handle(box).y)
-            <= tolerance
-        ):
-            return "rotation"
-        return next(
+        resize = next(
             (
                 name
                 for name, handle in self._handle_points(box).items()
@@ -539,6 +542,25 @@ class OpenGLCanvas(QOpenGLWidget):
             ),
             None,
         )
+        return resize or ("rotation" if self._rotation_corner_at(point) else None)
+
+    def _rotation_corner_at(self, point: Point) -> str | None:
+        box = self._selection_bounds()
+        if not box:
+            return None
+        tolerance = self._pick_tolerance()
+        left, right, bottom, top = box
+        corners = {
+            "top_left": (Point(left, top), point.x <= left and point.y >= top),
+            "top_right": (Point(right, top), point.x >= right and point.y >= top),
+            "bottom_left": (Point(left, bottom), point.x <= left and point.y <= bottom),
+            "bottom_right": (Point(right, bottom), point.x >= right and point.y <= bottom),
+        }
+        for name, (corner, outside) in corners.items():
+            distance = hypot(point.x - corner.x, point.y - corner.y)
+            if outside and tolerance * 1.7 <= distance <= tolerance * 4.2:
+                return name
+        return None
 
     def set_tool(self, tool: str) -> None:
         self._tool = tool
@@ -632,10 +654,12 @@ class OpenGLCanvas(QOpenGLWidget):
 
     def set_zoom_100(self) -> None:
         self._zoom = 1.0
+        self.zoom_changed.emit(self.zoom_percent())
         self.update()
 
     def set_zoom(self, zoom: float) -> None:
         self._zoom = max(0.2, min(20.0, zoom))
+        self.zoom_changed.emit(self.zoom_percent())
         self.update()
 
     def zoom_percent(self) -> int:
@@ -644,6 +668,7 @@ class OpenGLCanvas(QOpenGLWidget):
     def fit_to_scene(self) -> None:
         self._zoom = 1.0
         self._pan_x = self._pan_y = 0.0
+        self.zoom_changed.emit(self.zoom_percent())
         self.update()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -657,14 +682,22 @@ class OpenGLCanvas(QOpenGLWidget):
             self._pan_origin = (self._pan_x, self._pan_y)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             return
-        if event.button() != Qt.MouseButton.LeftButton:
+        eyedropper_click = self._tool == "eyedropper" and event.button() in {
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.RightButton,
+        }
+        if event.button() != Qt.MouseButton.LeftButton and not eyedropper_click:
             return
         if self._tool == "zoom":
             factor = 1 / 1.25 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.25
             self.set_zoom(self._zoom * factor)
             self.feedback.emit(f"Zoom: {self.zoom_percent()}%")
             return
-        handle = self._handle_at(point) if self._selected_ids else None
+        handle = (
+            self._handle_at(point)
+            if self._selected_ids and event.button() == Qt.MouseButton.LeftButton
+            else None
+        )
         if self._vertex_mode and handle != "rotation":
             handle = None
         if handle == "rotation":
@@ -696,13 +729,14 @@ class OpenGLCanvas(QOpenGLWidget):
         hit = self._hit_test(point)
         if hit:
             if self._tool == "eyedropper":
-                self.current_fill_color = hit.fill_color
-                self.current_stroke_color = hit.stroke_color
+                if event.button() == Qt.MouseButton.RightButton:
+                    self.current_stroke_color = hit.stroke_color
+                    message = f"Stroke capturado: {hit.stroke_color.to_hex()}"
+                else:
+                    self.current_fill_color = hit.fill_color
+                    message = f"Fill capturado: {hit.fill_color.to_hex()}"
                 self._set_selection([hit.id])
-                self.feedback.emit(
-                    f"Cores copiadas: fill {hit.fill_color.to_hex()}, "
-                    f"stroke {hit.stroke_color.to_hex()}"
-                )
+                self.feedback.emit(message)
                 return
             if self._tool == "bucket":
                 if not hit.is_closed_path:
@@ -713,6 +747,7 @@ class OpenGLCanvas(QOpenGLWidget):
                 hit.fill_color = self.current_fill_color
                 hit.fill_enabled = True
                 self._set_selection([hit.id])
+                self.feedback.emit(f"Preenchimento aplicado: {self.current_fill_color.to_hex()}")
                 self.model_changed.emit()
                 return
             if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
@@ -1063,10 +1098,15 @@ class OpenGLCanvas(QOpenGLWidget):
         new_point = self._screen_to_world(event.position())
         self._pan_x += old_point.x - new_point.x
         self._pan_y += old_point.y - new_point.y
+        self.zoom_changed.emit(self.zoom_percent())
         self.update()
 
     def mouseMoveEventCursor(self, point: Point) -> None:
         """Update discoverability cursors; exposed separately for interaction tests."""
+        corner = self._rotation_corner_at(point)
+        if corner != self._hover_rotation_corner:
+            self._hover_rotation_corner = corner
+            self.update()
         handle = self._handle_at(point)
         cursors = {
             "middle_left": Qt.CursorShape.SizeHorCursor,
@@ -1077,9 +1117,10 @@ class OpenGLCanvas(QOpenGLWidget):
             "bottom_right": Qt.CursorShape.SizeFDiagCursor,
             "top_right": Qt.CursorShape.SizeBDiagCursor,
             "bottom_left": Qt.CursorShape.SizeBDiagCursor,
-            "rotation": Qt.CursorShape.CrossCursor,
         }
-        if handle:
+        if handle == "rotation":
+            self.setCursor(rotation_cursor())
+        elif handle:
             self.setCursor(cursors[handle])
         elif self._hit_test(point):
             self.setCursor(Qt.CursorShape.SizeAllCursor)

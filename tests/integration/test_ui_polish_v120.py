@@ -65,8 +65,28 @@ def test_geometry_button_toggles_open_and_closed_paths() -> None:
 def test_toolbox_exposes_complete_labels_for_navigation_and_color_tools() -> None:
     window = _window()
     labels = [window.tools.item(row).text() for row in range(window.tools.count())]
-    assert {"Selecionar", "Mão", "Zoom", "Elipse", "Path", "Conta-gotas"} <= set(labels)
+    assert {
+        "Selecionar",
+        "Mão",
+        "Zoom",
+        "Círculo / Elipse",
+        "Polígono",
+        "Lápis livre",
+        "Conta-gotas",
+    } <= set(labels)
+    assert "Linha contínua" not in labels
+    assert "Polilinha" not in labels
+    assert "Path" not in labels
     assert all(window.tools.item(row).toolTip() for row in range(window.tools.count()))
+    window.dirty = False
+    window.close()
+
+
+def test_preview_opengl_is_visible_on_main_toolbar() -> None:
+    window = _window()
+    preview = window._actions["Preview OpenGL"]
+    assert preview in window.main_toolbar.actions()
+    assert preview.isVisible()
     window.dirty = False
     window.close()
 

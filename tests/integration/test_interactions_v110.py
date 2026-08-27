@@ -73,9 +73,12 @@ def test_creation_auto_selects_and_returns_to_select_tool() -> None:
     window.close()
 
 
-def test_selection_has_eight_resize_handles_and_rotation_handle() -> None:
+def test_selection_has_eight_resize_handles_and_rotation_corner_zone() -> None:
     _app()
-    canvas = OpenGLCanvas(Scene())
+    rectangle = SceneObject.rectangle(Point(10, 20), Point(30, 40))
+    canvas = OpenGLCanvas(Scene(objects=[rectangle]))
+    canvas.resize(600, 600)
+    canvas.select_object(rectangle.id)
     handles = canvas._handle_points((10, 30, 20, 40))
     assert set(handles) == {
         "top_left",
@@ -87,7 +90,10 @@ def test_selection_has_eight_resize_handles_and_rotation_handle() -> None:
         "bottom_center",
         "bottom_right",
     }
-    assert canvas._rotation_handle((10, 30, 20, 40)).y > 40
+    tolerance = canvas._pick_tolerance()
+    assert canvas._rotation_corner_at(
+        Point(30 + tolerance * 2, 40 + tolerance * 2)
+    ) == "top_right"
     canvas.close()
 
 
@@ -213,7 +219,12 @@ def test_rotation_remains_available_during_vertex_edit_as_one_history_step() -> 
     box = window.canvas._selection_bounds()
     assert box is not None
     pivot = center(rectangle.vertices)
-    rotation = window.canvas._rotation_handle(box)
+    tolerance = window.canvas._pick_tolerance()
+    rotation = Point(box[1] + tolerance * 2, box[3] + tolerance * 2)
+    target = Point(
+        pivot.x + (rotation.y - pivot.y),
+        pivot.y - (rotation.x - pivot.x),
+    )
     ctrl = Qt.KeyboardModifier.ControlModifier
     before = window.history._index
     window.canvas.mousePressEvent(
@@ -221,13 +232,13 @@ def test_rotation_remains_available_during_vertex_edit_as_one_history_step() -> 
     )
     window.canvas.mouseMoveEvent(
         PointerEvent(
-            _screen(window.canvas, Point(pivot.x + 20, pivot.y)),
+            _screen(window.canvas, target),
             modifiers_value=ctrl,
         )
     )
     window.canvas.mouseReleaseEvent(
         PointerEvent(
-            _screen(window.canvas, Point(pivot.x + 20, pivot.y)),
+            _screen(window.canvas, target),
             modifiers_value=ctrl,
         )
     )
@@ -238,7 +249,7 @@ def test_rotation_remains_available_during_vertex_edit_as_one_history_step() -> 
     assert "glRotatef(-90.0, 0.0, 0.0, 1.0)" in window.code.toPlainText()
     parsed = parse_code(window.code.toPlainText())
     assert parsed.valid and parsed.scene
-    assert parsed.scene.objects[0].rotation == pytest.approx(-90)
+    assert parsed.scene.objects[0].rotation == pytest.approx(rectangle.rotation)
     window.dirty = False
     window.close()
 
@@ -252,10 +263,55 @@ def test_vector_eyedropper_copies_object_colors_without_mutating_scene() -> None
     before = scene.to_dict()
     canvas = OpenGLCanvas(scene)
     canvas.resize(600, 600)
+    canvas.current_stroke_color = Color.from_hex("#FFFFFF")
     canvas.set_tool("eyedropper")
     canvas.mousePressEvent(PointerEvent(_screen(canvas, Point(20, 20))))
     assert canvas.current_fill_color == rectangle.fill_color
+    assert canvas.current_stroke_color == Color.from_hex("#FFFFFF")
+    canvas.mousePressEvent(
+        PointerEvent(
+            _screen(canvas, Point(20, 20)),
+            button_value=Qt.MouseButton.RightButton,
+        )
+    )
     assert canvas.current_stroke_color == rectangle.stroke_color
     assert canvas.selected_object_id() == rectangle.id
     assert scene.to_dict() == before
+    canvas.close()
+
+
+def test_bucket_changes_fill_on_regular_shape_and_reports_feedback() -> None:
+    _app()
+    rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 30))
+    canvas = OpenGLCanvas(Scene(objects=[rectangle]))
+    canvas.resize(600, 600)
+    canvas.current_fill_color = Color.from_hex("#E94D25")
+    messages: list[str] = []
+    canvas.feedback.connect(messages.append)
+    canvas.set_tool("bucket")
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, Point(20, 20))))
+    assert rectangle.fill_enabled
+    assert rectangle.fill_color == Color.from_hex("#E94D25")
+    assert messages[-1] == "Preenchimento aplicado: #E94D25"
+    canvas.close()
+
+
+def test_rotation_hover_zone_is_outside_corner_and_pivot_is_transient() -> None:
+    _app()
+    rectangle = SceneObject.rectangle(Point(10, 10), Point(30, 30))
+    canvas = OpenGLCanvas(Scene(objects=[rectangle]))
+    canvas.resize(600, 600)
+    canvas.select_object(rectangle.id)
+    tolerance = canvas._pick_tolerance()
+    hover = Point(30 + tolerance * 2, 30 + tolerance * 2)
+    assert canvas._rotation_corner_at(hover) == "top_right"
+    assert canvas._handle_at(hover) == "rotation"
+    assert not canvas._pivot_is_visible()
+    canvas.mousePressEvent(
+        PointerEvent(
+            _screen(canvas, hover),
+            modifiers_value=Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    assert canvas._pivot_is_visible()
     canvas.close()
