@@ -771,12 +771,14 @@ class MainWindow(QMainWindow):
         self.diagnostics.setProperty(
             "valid", not any(item.severity.value == "error" for item in diagnostics)
         )
-        self.diagnostics.setText(
-            "\n".join(
-                f"{item.severity.value.upper()} — linha {item.line}: {item.message}"
-                for item in diagnostics[:6]
-            )
+        details = "\n".join(
+            f"{item.severity.value.upper()} — linha {item.line}: {item.message}"
+            for item in diagnostics[:6]
         )
+        prefix = "✓ Código válido com avisos\n" if self.diagnostics.property("valid") else ""
+        self.diagnostics.setText(prefix + details)
+        self.diagnostics.style().unpolish(self.diagnostics)
+        self.diagnostics.style().polish(self.diagnostics)
 
     def _update_context_state(self, object_ids: list[str]) -> None:
         enabled = bool(object_ids)
