@@ -6,6 +6,8 @@ from pathlib import Path
 from OpenGL.GL import (
     GL_BLEND,
     GL_COLOR_BUFFER_BIT,
+    GL_CURRENT_BIT,
+    GL_ENABLE_BIT,
     GL_LINE_LOOP,
     GL_LINE_SMOOTH,
     GL_LINE_STRIP,
@@ -19,6 +21,7 @@ from OpenGL.GL import (
     GL_RGBA,
     GL_SRC_ALPHA,
     GL_TEXTURE_2D,
+    GL_TEXTURE_BIT,
     GL_TEXTURE_MAG_FILTER,
     GL_TEXTURE_MIN_FILTER,
     GL_TRIANGLE_FAN,
@@ -32,14 +35,15 @@ from OpenGL.GL import (
     glColor3f,
     glColor4f,
     glDeleteTextures,
-    glDisable,
     glEnable,
     glEnd,
     glGenTextures,
     glLineWidth,
     glLoadIdentity,
     glMatrixMode,
+    glPopAttrib,
     glPopMatrix,
+    glPushAttrib,
     glPushMatrix,
     glRotatef,
     glScalef,
@@ -146,7 +150,7 @@ class OpenGLCanvas(QOpenGLWidget):
         self._temporary_tool: str | None = None
         self._close_pending = False
         self._hover_rotation_corner: str | None = None
-        self._textures: dict[str, tuple[int, int, int]] = {}
+        self._textures: dict[str, tuple[int, int, int, int, int]] = {}
 
     def initializeGL(self) -> None:  # noqa: N802
         glEnable(GL_BLEND)
@@ -232,32 +236,53 @@ class OpenGLCanvas(QOpenGLWidget):
         glEnd()
 
     def _render_reference_images(self) -> None:
+        active_paths = {str(Path(item.path).resolve()) for item in self.model.reference_images}
+        stale_paths = set(self._textures) - active_paths
+        if stale_paths:
+            glDeleteTextures([self._textures[path][0] for path in stale_paths])
+            for path in stale_paths:
+                self._textures.pop(path, None)
         for reference in self.model.reference_images:
             if not reference.visible:
                 continue
             texture = self._texture_for(reference)
             if texture is None:
                 continue
-            glEnable(GL_TEXTURE_2D)
-            glBindTexture(GL_TEXTURE_2D, texture)
-            glColor4f(1.0, 1.0, 1.0, reference.opacity)
-            glBegin(GL_QUADS)
-            for u, v, x, y in (
-                (0.0, 0.0, reference.x, reference.y),
-                (1.0, 0.0, reference.x + reference.width, reference.y),
-                (1.0, 1.0, reference.x + reference.width, reference.y + reference.height),
-                (0.0, 1.0, reference.x, reference.y + reference.height),
-            ):
-                glTexCoord2f(u, v)
-                glVertex2f(x, y)
-            glEnd()
-            glDisable(GL_TEXTURE_2D)
+            glPushAttrib(GL_CURRENT_BIT | GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_TEXTURE_BIT)
+            glMatrixMode(GL_MODELVIEW)
+            glPushMatrix()
+            try:
+                glEnable(GL_TEXTURE_2D)
+                glBindTexture(GL_TEXTURE_2D, texture)
+                glColor4f(1.0, 1.0, 1.0, reference.opacity)
+                glBegin(GL_QUADS)
+                for u, v, x, y in (
+                    (0.0, 0.0, reference.x, reference.y),
+                    (1.0, 0.0, reference.x + reference.width, reference.y),
+                    (1.0, 1.0, reference.x + reference.width, reference.y + reference.height),
+                    (0.0, 1.0, reference.x, reference.y + reference.height),
+                ):
+                    glTexCoord2f(u, v)
+                    glVertex2f(x, y)
+                glEnd()
+            finally:
+                glBindTexture(GL_TEXTURE_2D, 0)
+                glPopMatrix()
+                glPopAttrib()
+                glMatrixMode(GL_MODELVIEW)
 
     def _texture_for(self, reference: ReferenceImage) -> int | None:
         path = str(Path(reference.path).resolve())
+        source = Path(path)
+        try:
+            stat = source.stat()
+        except OSError:
+            return None
         cached = self._textures.get(path)
-        if cached:
+        if cached and cached[3:] == (stat.st_mtime_ns, stat.st_size):
             return cached[0]
+        if cached:
+            glDeleteTextures([cached[0]])
         image = QImage(path).convertToFormat(QImage.Format.Format_RGBA8888).mirrored()
         if image.isNull():
             return None
@@ -276,7 +301,13 @@ class OpenGLCanvas(QOpenGLWidget):
             GL_UNSIGNED_BYTE,
             image.bits().tobytes(),
         )
-        self._textures[path] = (texture, image.width(), image.height())
+        self._textures[path] = (
+            texture,
+            image.width(),
+            image.height(),
+            stat.st_mtime_ns,
+            stat.st_size,
+        )
         return texture
 
     def _cleanup_textures(self) -> None:
@@ -446,9 +477,7 @@ class OpenGLCanvas(QOpenGLWidget):
                 glVertex2f(pivot.x + cos(angle) * size, pivot.y + sin(angle) * size)
             glEnd()
         if self._hover_rotation_corner:
-            corner = self._handle_points((left, right, bottom, top))[
-                self._hover_rotation_corner
-            ]
+            corner = self._handle_points((left, right, bottom, top))[self._hover_rotation_corner]
             start = {
                 "top_right": 0,
                 "top_left": 90,
@@ -481,27 +510,37 @@ class OpenGLCanvas(QOpenGLWidget):
         left, right, _bottom, _top = self._view_bounds()
         return (right - left) * 8 / max(1, self.width())
 
-    def _hit_test(self, point: Point) -> SceneObject | None:
+    def _object_hit(self, obj: SceneObject, point: Point) -> bool:
+        if not obj.visible or not obj.vertices:
+            return False
         tolerance = self._pick_tolerance()
+        vertices = self._transformed_vertices(obj)
+        if obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
+            if obj.kind == ObjectKind.LINE_LOOP and _point_in_polygon(point, vertices):
+                return True
+            pairs = list(zip(vertices, vertices[1:], strict=False))
+            if obj.kind == ObjectKind.LINE_LOOP and len(vertices) > 2:
+                pairs.append((vertices[-1], vertices[0]))
+            return any(_distance_to_segment(point, start, end) <= tolerance for start, end in pairs)
+        if obj.kind == ObjectKind.TEXT:
+            anchor = vertices[0]
+            return hypot(point.x - anchor.x, point.y - anchor.y) <= tolerance * 3
+        return _point_in_polygon(point, vertices)
+
+    def _hit_test(self, point: Point) -> SceneObject | None:
         for obj in reversed(self.model.objects):
-            if not obj.visible or not obj.vertices:
-                continue
-            vertices = self._transformed_vertices(obj)
-            if obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
-                if obj.kind == ObjectKind.LINE_LOOP and _point_in_polygon(point, vertices):
-                    return obj
-                pairs = list(zip(vertices, vertices[1:], strict=False))
-                if obj.kind == ObjectKind.LINE_LOOP and len(vertices) > 2:
-                    pairs.append((vertices[-1], vertices[0]))
-                if any(
-                    _distance_to_segment(point, start, end) <= tolerance for start, end in pairs
-                ):
-                    return obj
-            elif obj.kind == ObjectKind.TEXT:
-                anchor = vertices[0]
-                if hypot(point.x - anchor.x, point.y - anchor.y) <= tolerance * 3:
-                    return obj
-            elif _point_in_polygon(point, vertices):
+            if self._object_hit(obj, point):
+                return obj
+        return None
+
+    def _interaction_hit_test(self, point: Point) -> SceneObject | None:
+        """Prefer the current selection before the remaining scene z-order."""
+        for obj in reversed(self.selected_objects()):
+            if self._object_hit(obj, point):
+                return obj
+        selected_ids = set(self._selected_ids)
+        for obj in reversed(self.model.objects):
+            if obj.id not in selected_ids and self._object_hit(obj, point):
                 return obj
         return None
 
@@ -611,6 +650,9 @@ class OpenGLCanvas(QOpenGLWidget):
             self.selection_changed.emit(self.selected_object_ids())
             self.update()
 
+    def clear_selection(self) -> None:
+        self._set_selection([])
+
     def select_all(self) -> None:
         self._selected_ids = [
             obj.id for obj in self.model.objects if obj.visible and not obj.locked
@@ -673,7 +715,8 @@ class OpenGLCanvas(QOpenGLWidget):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         disable_snap = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        point = self._screen_to_world(event.position(), snap=not disable_snap)
+        raw_point = self._screen_to_world(event.position(), snap=False)
+        snapped_point = self._screen_to_world(event.position(), snap=not disable_snap)
         if event.button() == Qt.MouseButton.MiddleButton or (
             event.button() == Qt.MouseButton.LeftButton
             and (self._space_down or self._tool == "pan")
@@ -694,17 +737,15 @@ class OpenGLCanvas(QOpenGLWidget):
             self.feedback.emit(f"Zoom: {self.zoom_percent()}%")
             return
         handle = (
-            self._handle_at(point)
+            self._handle_at(raw_point)
             if self._selected_ids and event.button() == Qt.MouseButton.LeftButton
             else None
         )
-        if self._vertex_mode and handle != "rotation":
-            handle = None
         if handle == "rotation":
             box = self._selection_bounds()
             if box:
                 pivot = Point((box[0] + box[1]) / 2, (box[2] + box[3]) / 2)
-                angle = degrees(atan2(point.y - pivot.y, point.x - pivot.x))
+                angle = degrees(atan2(raw_point.y - pivot.y, raw_point.x - pivot.x))
                 originals = {
                     obj.id: (list(obj.vertices), obj.rotation) for obj in self.selected_objects()
                 }
@@ -722,11 +763,14 @@ class OpenGLCanvas(QOpenGLWidget):
         selected = self.model.find(self._selected_id or "")
         if self._vertex_mode and selected and not selected.locked:
             for index, vertex in enumerate(self._transformed_vertices(selected)):
-                if hypot(point.x - vertex.x, point.y - vertex.y) <= self._pick_tolerance() * 1.4:
+                if (
+                    hypot(raw_point.x - vertex.x, raw_point.y - vertex.y)
+                    <= self._pick_tolerance() * 1.4
+                ):
                     self._active_vertex = index
                     self._vertex_data = (selected.id, index, list(selected.vertices))
                     return
-        hit = self._hit_test(point)
+        hit = self._interaction_hit_test(raw_point)
         if hit:
             if self._tool == "eyedropper":
                 if event.button() == Qt.MouseButton.RightButton:
@@ -758,37 +802,37 @@ class OpenGLCanvas(QOpenGLWidget):
                 self._set_selection([hit.id])
             if not hit.locked:
                 self._drag_data = (
-                    point,
+                    snapped_point,
                     {obj.id: list(obj.vertices) for obj in self.selected_objects()},
                 )
             return
         if self._tool == "text":
-            self.text_requested.emit(point.x, point.y)
+            self.text_requested.emit(snapped_point.x, snapped_point.y)
             return
         if self._tool == "pencil":
-            self._pending_points = [point]
+            self._pending_points = [snapped_point]
             return
         if self._tool in {"polygon", "line_strip", "line_loop"}:
             if (
                 len(self._pending_points) >= 3
                 and hypot(
-                    point.x - self._pending_points[0].x,
-                    point.y - self._pending_points[0].y,
+                    raw_point.x - self._pending_points[0].x,
+                    raw_point.y - self._pending_points[0].y,
                 )
                 <= self._pick_tolerance() * 1.5
             ):
                 self._finish_pending(force_closed=True)
                 return
-            if not self._pending_points or point != self._pending_points[-1]:
-                self._pending_points.append(point)
+            if not self._pending_points or snapped_point != self._pending_points[-1]:
+                self._pending_points.append(snapped_point)
             self.update()
             return
         if self._tool != "select":
-            self._start = point
+            self._start = snapped_point
             return
         self._set_selection([])
-        self._marquee_start = point
-        self._hover = point
+        self._marquee_start = raw_point
+        self._hover = raw_point
         self.update()
 
     def _set_selection(self, object_ids: list[str]) -> None:
@@ -1028,6 +1072,18 @@ class OpenGLCanvas(QOpenGLWidget):
                 for object_id, (vertices, rotation) in self._rotate_data[2].items():
                     if obj := self.model.find(object_id):
                         obj.vertices, obj.rotation = vertices, rotation
+            if self._drag_data:
+                for object_id, vertices in self._drag_data[1].items():
+                    if obj := self.model.find(object_id):
+                        obj.vertices = vertices
+            if self._resize_data:
+                for object_id, vertices in self._resize_data[2].items():
+                    if obj := self.model.find(object_id):
+                        obj.vertices = vertices
+            if self._vertex_data:
+                object_id, _index, vertices = self._vertex_data
+                if obj := self.model.find(object_id):
+                    obj.vertices = vertices
             self._drag_data = self._resize_data = self._rotate_data = self._vertex_data = None
             self._marquee_start = None
             self._start = self._hover = None

@@ -51,3 +51,18 @@ def test_reference_images_are_not_exported() -> None:
 
     scene.reference_images.append(ReferenceImage("secret-reference.png"))
     assert "secret-reference.png" not in generate_code(scene)
+
+
+def test_reference_texture_rendering_is_state_isolated_and_cached() -> None:
+    source = inspect.getsource(OpenGLCanvas._render_reference_images)
+    texture_source = inspect.getsource(OpenGLCanvas._texture_for)
+    for call in (
+        "glPushAttrib",
+        "glPushMatrix",
+        "glBindTexture(GL_TEXTURE_2D, 0)",
+        "glPopMatrix",
+        "glPopAttrib",
+        "glMatrixMode(GL_MODELVIEW)",
+    ):
+        assert call in source
+    assert "st_mtime_ns" in texture_source
