@@ -12,3 +12,4 @@ Não há `eval` nem `exec`. Durante código temporariamente inválido, o editor 
 
 Marcadores `glsketch-object` associam identidade e intervalo de linhas a cada objeto. Texto fora deles é preservado. Blocos desconhecidos são classificados como “somente código”; erros são destacados sem traceback na interface.
 
+Move, resize, rotação central, flip, edição de vértice e fechamento de path atualizam o mesmo objeto e regeneram seu bloco. O padrão de pivô com duas `glTranslatef` é reimportado sem converter uma rotação em órbita ao redor da origem.

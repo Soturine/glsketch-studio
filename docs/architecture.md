@@ -10,6 +10,10 @@ QOpenGLWidget/PyOpenGL ← Scene → Gerador Legacy PyOpenGL → Editor
 
 PySide6 organiza janela, menus, editor, propriedades e layers. O canvas usa `initializeGL`, `resizeGL` e `paintGL`; grid, eixos, formas, seleção e imagens de referência são renderizados com OpenGL imediato. Hit testing, drag, resize, edição de vértices, zoom, pan e snap são cálculos Python sobre o modelo, sem `QGraphicsScene`, `QGraphicsItem` ou `QPainter` como renderer geométrico.
 
+Transformações usam o centro dos bounds como pivô. O renderer e o gerador emitem a sequência `translate(center) → rotate/scale → translate(-center)`, enquanto o parser reconhece o par de translações sem deslocar a geometria. Cada gesto altera o Scene Model continuamente, mas só cria um checkpoint ao soltar o ponteiro.
+
+A seleção pertence ao adapter do canvas e pode conter vários IDs; o Scene continua sendo a fonte de verdade. Paths fechados usam `GL_TRIANGLES`/`GL_POLYGON` para o interior e `GL_LINE_LOOP` somente para a borda.
+
 Imagens de referência são carregadas por `QImage` apenas como dados de pixels e enviadas a texturas com `glTexImage2D`; não entram na geometria nem no código exportado.
 
 O pacote é separado em `domain`, `ui`, `codegen`, `parsing`, `persistence` e `commands`. Essa fronteira permite testar geometria e sincronização sem iniciar uma interface gráfica. Consulte [sincronização bidirecional](bidirectional-sync.md) e [subconjunto OpenGL](supported-opengl.md).

@@ -6,10 +6,11 @@ Editor visual 2D para desenhar de forma simples, como no Paint, enquanto o códi
 
 ## Recursos
 
-- Canvas `QOpenGLWidget + PyOpenGL` com grid, snap, seleção, arrastar, resize, deformação por vértices, zoom e pan.
+- Canvas `QOpenGLWidget + PyOpenGL` com seleção prioritária, marquee, oito alças de resize, rotação central, zoom e pan.
 - Lápis livre, linha, retângulo, quadrado, triângulo, círculo/elipse, estrela, polígono e texto.
 - Paleta visual com ícones próprios, atalhos e acabamento claro de editor gráfico.
-- Preenchimento e borda opcionais, cores separadas e espessura configurável.
+- Multi-seleção, alinhamento/distribuição, flip, giros 90°/180° e edição direta de vértices.
+- Paths abertos/fechados e balde vetorial; preenchimento e borda permanecem geometria OpenGL.
 - Código Legacy OpenGL editável com sincronização bidirecional após debounce.
 - Parser AST seguro, diagnósticos e preservação da última cena válida.
 - Projetos JSON versionados em `.glsketch`.
@@ -21,7 +22,7 @@ Editor visual 2D para desenhar de forma simples, como no Paint, enquanto o códi
 
 ### Sem instalar Python
 
-Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.0.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.0.0), extraia a pasta e abra `GLSketchStudio.exe`.
+Baixe `GLSketchStudio-Windows-x64.zip` na [Release v1.1.0](https://github.com/Soturine/glsketch-studio/releases/tag/v1.1.0), extraia a pasta e abra `GLSketchStudio.exe`.
 
 ### A partir do código-fonte
 
@@ -34,7 +35,7 @@ py -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -U pip
 pip install hatchling editables
-pip install .
+pip install -e .
 python -m glsketch
 ```
 
@@ -42,15 +43,15 @@ No Prompt de Comando, ative com `.venv\Scripts\activate.bat`. Em Linux/macOS, us
 
 ## Uso
 
-1. Escolha uma forma e arraste no canvas; use `Shift` com retângulo/elipse para manter proporção.
-2. Selecione para arrastar, redimensionar pela alça superior direita ou deformar pelos vértices.
+1. Escolha uma forma e arraste; a criação seleciona o objeto e retorna à ferramenta Seleção.
+2. Arraste dentro para mover, use qualquer uma das oito alças para redimensionar ou a alça circular para girar.
 3. Escolha preenchimento/borda e cores nas propriedades.
 4. Veja o código à direita; altere `glColor3f`, `glVertex2f` ou transformações para atualizar o desenho.
 5. Salve `.glsketch`, exporte `.py` ou abra o Preview OpenGL.
 
 Código temporariamente inválido mostra diagnóstico sem apagar a cena. O parser nunca usa `eval`/`exec`.
 
-Consulte [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
+Consulte [interação](docs/interaction.md), [instalação Windows](docs/windows-installation.md), [atalhos](docs/shortcuts.md), [arquitetura](docs/architecture.md), [sincronização](docs/bidirectional-sync.md), [OpenGL suportado](docs/supported-opengl.md), [gerador](docs/code-generator.md), [formato](docs/project-format.md) e [roadmap](docs/roadmap.md).
 
 ## Exemplos
 
