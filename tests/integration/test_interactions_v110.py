@@ -1,0 +1,144 @@
+import os
+from dataclasses import dataclass
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtWidgets import QApplication
+
+from glsketch.codegen import generate_code
+from glsketch.domain import Color, ObjectKind, Point, Scene, SceneObject, center
+from glsketch.domain.transforms import transformed_vertices
+from glsketch.ui.canvas import OpenGLCanvas
+from glsketch.ui.main_window import MainWindow
+
+
+@dataclass
+class PointerEvent:
+    position_value: QPointF
+    button_value: Qt.MouseButton = Qt.MouseButton.LeftButton
+    modifiers_value: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier
+
+    def position(self) -> QPointF:
+        return self.position_value
+
+    def button(self):
+        return self.button_value
+
+    def modifiers(self):
+        return self.modifiers_value
+
+
+def _app() -> QApplication:
+    return QApplication.instance() or QApplication([])
+
+
+def _screen(canvas: OpenGLCanvas, point: Point) -> QPointF:
+    left, right, bottom, top = canvas._view_bounds()
+    return QPointF(
+        (point.x - left) / (right - left) * canvas.width(),
+        (top - point.y) / (top - bottom) * canvas.height(),
+    )
+
+
+@pytest.mark.parametrize("point", [Point(20, 20), Point(10, 20)])
+def test_existing_object_wins_over_active_square_tool(point: Point) -> None:
+    _app()
+    square = SceneObject.rectangle(Point(10, 10), Point(30, 30), name="Quadrado")
+    scene = Scene(objects=[square])
+    canvas = OpenGLCanvas(scene)
+    canvas.resize(600, 600)
+    canvas.set_tool("square")
+    created = []
+    canvas.object_created.connect(created.append)
+    event = PointerEvent(_screen(canvas, point))
+    canvas.mousePressEvent(event)
+    canvas.mouseReleaseEvent(event)
+    assert created == []
+    assert canvas.selected_object_id() == square.id
+    canvas.close()
+
+
+def test_creation_auto_selects_and_returns_to_select_tool() -> None:
+    _app()
+    window = MainWindow()
+    window.tools.setCurrentRow(3)
+    square = SceneObject.rectangle(Point(10, 10), Point(30, 30), name="Quadrado")
+    window._add_object(square)
+    assert window.tools.currentItem().data(Qt.ItemDataRole.UserRole) == "select"
+    assert window.canvas.selected_object_id() == square.id
+    window.dirty = False
+    window.close()
+
+
+def test_selection_has_eight_resize_handles_and_rotation_handle() -> None:
+    _app()
+    canvas = OpenGLCanvas(Scene())
+    handles = canvas._handle_points((10, 30, 20, 40))
+    assert set(handles) == {
+        "top_left",
+        "top_center",
+        "top_right",
+        "middle_left",
+        "middle_right",
+        "bottom_left",
+        "bottom_center",
+        "bottom_right",
+    }
+    assert canvas._rotation_handle((10, 30, 20, 40)).y > 40
+    canvas.close()
+
+
+def test_rotation_uses_object_center_in_code_and_canvas_math() -> None:
+    rectangle = SceneObject.rectangle(Point(60, 20), Point(80, 30))
+    original_center = center(rectangle.vertices)
+    rectangle.rotation = 90
+    code = generate_code(Scene(objects=[rectangle]))
+    assert "glTranslatef(70.0, 25.0, 0.0)" in code
+    assert "glRotatef(90.0, 0.0, 0.0, 1.0)" in code
+    assert "glTranslatef(-70.0, -25.0, 0.0)" in code
+    assert center(transformed_vertices(rectangle)) == pytest.approx(original_center)
+
+
+def test_closed_path_fill_and_bucket_semantics() -> None:
+    _app()
+    path = SceneObject.create(
+        ObjectKind.LINE_STRIP,
+        [Point(10, 10), Point(30, 10), Point(20, 30)],
+    )
+    scene = Scene(objects=[path])
+    canvas = OpenGLCanvas(scene)
+    canvas.resize(600, 600)
+    canvas.current_fill_color = Color(1, 0, 0)
+    canvas.set_tool("bucket")
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, Point(20, 15))))
+    assert not path.fill_enabled
+    path.set_closed_path(True)
+    canvas.mousePressEvent(PointerEvent(_screen(canvas, Point(20, 15))))
+    assert path.fill_enabled and path.fill_color == Color(1, 0, 0)
+    assert "GL_TRIANGLES" in generate_code(scene) or "GL_POLYGON" in generate_code(scene)
+    path.set_closed_path(False)
+    assert not path.fill_enabled and path.kind == ObjectKind.LINE_STRIP
+    canvas.close()
+
+
+def test_multi_selection_rotate_flip_and_alignment_are_single_history_steps() -> None:
+    _app()
+    window = MainWindow()
+    first = SceneObject.rectangle(Point(10, 10), Point(20, 20))
+    second = SceneObject.rectangle(Point(40, 30), Point(50, 40))
+    window.scene_model.objects = [first, second]
+    window.canvas._set_selection([first.id, second.id])
+    before = window.history._index
+    window.rotate_selected(90)
+    assert window.history._index == before + 1
+    before = window.history._index
+    window.flip_selected(True)
+    assert window.history._index == before + 1
+    window.align_selected("top")
+    assert max(point.y for point in first.vertices) == pytest.approx(
+        max(point.y for point in second.vertices)
+    )
+    window.dirty = False
+    window.close()

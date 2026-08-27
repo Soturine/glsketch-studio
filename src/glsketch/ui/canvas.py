@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import cos, hypot, radians, sin
+from math import atan2, degrees, hypot
 from pathlib import Path
 
 from OpenGL.GL import (
@@ -57,8 +57,9 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from glsketch.domain.geometry import is_convex, triangulate
-from glsketch.domain.objects import ObjectKind, Point, SceneObject
+from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
 from glsketch.domain.scene import ReferenceImage, Scene
+from glsketch.domain.transforms import bounds, center, transformed_vertices
 
 _PRIMITIVES = {
     ObjectKind.LINE: GL_LINES,
@@ -105,6 +106,9 @@ class OpenGLCanvas(QOpenGLWidget):
     object_created = Signal(object)
     model_changed = Signal()
     object_selected = Signal(str)
+    selection_changed = Signal(object)
+    tool_changed = Signal(str)
+    feedback = Signal(str)
     cursor_position = Signal(float, float)
     text_requested = Signal(float, float)
 
@@ -115,6 +119,11 @@ class OpenGLCanvas(QOpenGLWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._tool = "select"
         self._selected_id: str | None = None
+        self._selected_ids: list[str] = []
+        self._vertex_mode = False
+        self._active_vertex: int | None = None
+        self._keep_tool_active = False
+        self.current_fill_color = Color(0.18, 0.55, 0.96)
         self._start: Point | None = None
         self._hover: Point | None = None
         self._pending_points: list[Point] = []
@@ -123,9 +132,16 @@ class OpenGLCanvas(QOpenGLWidget):
         self._pan_x = 0.0
         self._pan_y = 0.0
         self._zoom = 1.0
-        self._drag_data: tuple[str, Point, list[Point]] | None = None
-        self._resize_data: tuple[str, list[Point]] | None = None
+        self._drag_data: tuple[Point, dict[str, list[Point]]] | None = None
+        self._resize_data: (
+            tuple[str, tuple[float, float, float, float], dict[str, list[Point]]] | None
+        ) = None
+        self._rotate_data: tuple[float, Point, dict[str, tuple[list[Point], float]]] | None = None
         self._vertex_data: tuple[str, int, list[Point]] | None = None
+        self._marquee_start: Point | None = None
+        self._space_down = False
+        self._temporary_tool: str | None = None
+        self._close_pending = False
         self._textures: dict[str, tuple[int, int, int]] = {}
 
     def initializeGL(self) -> None:  # noqa: N802
@@ -269,24 +285,30 @@ class OpenGLCanvas(QOpenGLWidget):
 
     def _render_object(self, obj: SceneObject) -> None:
         glPushMatrix()
-        glTranslatef(0.0, 0.0, 0.0)
+        pivot = center(obj.vertices)
+        glTranslatef(pivot.x, pivot.y, 0.0)
         if obj.rotation:
             glRotatef(obj.rotation, 0.0, 0.0, 1.0)
         if obj.scale_x != 1.0 or obj.scale_y != 1.0:
             glScalef(obj.scale_x, obj.scale_y, 1.0)
+        glTranslatef(-pivot.x, -pivot.y, 0.0)
         if obj.kind == ObjectKind.TEXT:
             if obj.fill_enabled:
                 glColor3f(obj.fill_color.r, obj.fill_color.g, obj.fill_color.b)
                 self._render_text(obj)
         else:
-            line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}
+            line_kind = obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP}
             if obj.fill_enabled and not line_kind:
                 glColor3f(obj.fill_color.r, obj.fill_color.g, obj.fill_color.b)
                 fill_vertices = obj.vertices
                 primitive = _PRIMITIVES[obj.kind]
-                if obj.kind in {ObjectKind.POLYGON, ObjectKind.STAR} and not is_convex(
-                    obj.vertices
-                ):
+                if obj.kind == ObjectKind.LINE_LOOP:
+                    primitive = GL_POLYGON
+                if obj.kind in {
+                    ObjectKind.POLYGON,
+                    ObjectKind.STAR,
+                    ObjectKind.LINE_LOOP,
+                } and not is_convex(obj.vertices):
                     primitive = GL_TRIANGLES
                     fill_vertices = [
                         point for triangle in triangulate(obj.vertices) for point in triangle
@@ -371,14 +393,22 @@ class OpenGLCanvas(QOpenGLWidget):
         )
 
     def _render_selection(self) -> None:
-        obj = self.model.find(self._selected_id or "")
-        if not obj or not obj.vertices:
+        if self._marquee_start and self._hover:
+            glColor3f(0.25, 0.50, 0.95)
+            glBegin(GL_LINE_LOOP)
+            for point in (
+                self._marquee_start,
+                Point(self._hover.x, self._marquee_start.y),
+                self._hover,
+                Point(self._marquee_start.x, self._hover.y),
+            ):
+                glVertex2f(point.x, point.y)
+            glEnd()
+        selected = self.selected_objects()
+        if not selected:
             return
-        vertices = self._transformed_vertices(obj)
-        left = min(point.x for point in vertices)
-        right = max(point.x for point in vertices)
-        bottom = min(point.y for point in vertices)
-        top = max(point.y for point in vertices)
+        vertices = [point for obj in selected for point in self._transformed_vertices(obj)]
+        left, right, bottom, top = bounds(vertices)
         glColor3f(0.11, 0.30, 0.85)
         glLineWidth(1.5)
         glBegin(GL_LINE_LOOP)
@@ -386,7 +416,17 @@ class OpenGLCanvas(QOpenGLWidget):
             glVertex2f(x, y)
         glEnd()
         size = self._pick_tolerance() * 0.55
-        for point in [*vertices, Point(right, top)]:
+        if self._vertex_mode and len(selected) == 1:
+            handles = self._transformed_vertices(selected[0])
+        else:
+            handles = list(self._handle_points((left, right, bottom, top)).values())
+            rotation = self._rotation_handle((left, right, bottom, top))
+            glBegin(GL_LINES)
+            glVertex2f((left + right) / 2, top)
+            glVertex2f(rotation.x, rotation.y)
+            glEnd()
+            handles.append(rotation)
+        for point in handles:
             glBegin(GL_QUADS)
             glVertex2f(point.x - size, point.y - size)
             glVertex2f(point.x + size, point.y - size)
@@ -395,14 +435,7 @@ class OpenGLCanvas(QOpenGLWidget):
             glEnd()
 
     def _transformed_vertices(self, obj: SceneObject) -> list[Point]:
-        angle = radians(obj.rotation)
-        return [
-            Point(
-                point.x * obj.scale_x * cos(angle) - point.y * obj.scale_y * sin(angle),
-                point.x * obj.scale_x * sin(angle) + point.y * obj.scale_y * cos(angle),
-            )
-            for point in obj.vertices
-        ]
+        return transformed_vertices(obj)
 
     def _pick_tolerance(self) -> float:
         left, right, _bottom, _top = self._view_bounds()
@@ -415,6 +448,8 @@ class OpenGLCanvas(QOpenGLWidget):
                 continue
             vertices = self._transformed_vertices(obj)
             if obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP, ObjectKind.LINE_LOOP}:
+                if obj.kind == ObjectKind.LINE_LOOP and _point_in_polygon(point, vertices):
+                    return obj
                 pairs = list(zip(vertices, vertices[1:], strict=False))
                 if obj.kind == ObjectKind.LINE_LOOP and len(vertices) > 2:
                     pairs.append((vertices[-1], vertices[0]))
@@ -430,20 +465,71 @@ class OpenGLCanvas(QOpenGLWidget):
                 return obj
         return None
 
+    @staticmethod
+    def _handle_points(box: tuple[float, float, float, float]) -> dict[str, Point]:
+        left, right, bottom, top = box
+        center_x, center_y = (left + right) / 2, (bottom + top) / 2
+        return {
+            "bottom_left": Point(left, bottom),
+            "bottom_center": Point(center_x, bottom),
+            "bottom_right": Point(right, bottom),
+            "middle_left": Point(left, center_y),
+            "middle_right": Point(right, center_y),
+            "top_left": Point(left, top),
+            "top_center": Point(center_x, top),
+            "top_right": Point(right, top),
+        }
+
+    def _rotation_handle(self, box: tuple[float, float, float, float]) -> Point:
+        left, right, _bottom, top = box
+        return Point((left + right) / 2, top + self._pick_tolerance() * 3)
+
+    def _selection_bounds(self) -> tuple[float, float, float, float] | None:
+        vertices = [
+            point for obj in self.selected_objects() for point in self._transformed_vertices(obj)
+        ]
+        return bounds(vertices) if vertices else None
+
+    def _handle_at(self, point: Point) -> str | None:
+        box = self._selection_bounds()
+        if not box:
+            return None
+        tolerance = self._pick_tolerance() * 1.4
+        if (
+            hypot(point.x - self._rotation_handle(box).x, point.y - self._rotation_handle(box).y)
+            <= tolerance
+        ):
+            return "rotation"
+        return next(
+            (
+                name
+                for name, handle in self._handle_points(box).items()
+                if hypot(point.x - handle.x, point.y - handle.y) <= tolerance
+            ),
+            None,
+        )
+
     def set_tool(self, tool: str) -> None:
         self._tool = tool
+        self._vertex_mode = False
         self._pending_points.clear()
+        self.setCursor(
+            Qt.CursorShape.ArrowCursor if tool == "select" else Qt.CursorShape.CrossCursor
+        )
         self.update()
 
     def set_model(self, model: Scene) -> None:
         self.model = model
-        if self._selected_id and model.find(self._selected_id) is None:
-            self._selected_id = None
+        self._selected_ids = [
+            object_id for object_id in self._selected_ids if model.find(object_id)
+        ]
+        self._selected_id = self._selected_ids[-1] if self._selected_ids else None
         self.update()
 
     def refresh(self, select_id: str | None = None) -> None:
         if select_id is not None:
             self._selected_id = select_id
+            self._selected_ids = [select_id]
             if self.model.find(select_id):
                 self.object_selected.emit(select_id)
         self.update()
@@ -451,11 +537,52 @@ class OpenGLCanvas(QOpenGLWidget):
     def selected_object_id(self) -> str | None:
         return self._selected_id
 
+    def selected_object_ids(self) -> list[str]:
+        return list(self._selected_ids)
+
+    def selected_objects(self) -> list[SceneObject]:
+        return [obj for object_id in self._selected_ids if (obj := self.model.find(object_id))]
+
     def select_object(self, object_id: str) -> None:
         if self.model.find(object_id):
             self._selected_id = object_id
+            self._selected_ids = [object_id]
             self.object_selected.emit(object_id)
+            self.selection_changed.emit(self.selected_object_ids())
             self.update()
+
+    def select_all(self) -> None:
+        self._selected_ids = [
+            obj.id for obj in self.model.objects if obj.visible and not obj.locked
+        ]
+        self._selected_id = self._selected_ids[-1] if self._selected_ids else None
+        if self._selected_id:
+            self.object_selected.emit(self._selected_id)
+        self.selection_changed.emit(self.selected_object_ids())
+        self.update()
+
+    def enter_vertex_mode(self) -> None:
+        if len(self._selected_ids) == 1:
+            self._vertex_mode = True
+            self._active_vertex = None
+            self.feedback.emit("Modo de vértices — arraste pontos; Esc para sair")
+            self.update()
+
+    def exit_vertex_mode(self) -> None:
+        self._vertex_mode = False
+        self._active_vertex = None
+        self.update()
+
+    def set_zoom_100(self) -> None:
+        self._zoom = 1.0
+        self.update()
+
+    def set_zoom(self, zoom: float) -> None:
+        self._zoom = max(0.2, min(20.0, zoom))
+        self.update()
+
+    def zoom_percent(self) -> int:
+        return round(self._zoom * 100)
 
     def fit_to_scene(self) -> None:
         self._zoom = 1.0
@@ -463,13 +590,68 @@ class OpenGLCanvas(QOpenGLWidget):
         self.update()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        point = self._screen_to_world(event.position(), snap=True)
-        if event.button() == Qt.MouseButton.MiddleButton:
+        disable_snap = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        point = self._screen_to_world(event.position(), snap=not disable_snap)
+        if event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton and self._space_down
+        ):
             self._pan_start = event.position()
             self._pan_origin = (self._pan_x, self._pan_y)
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             return
         if event.button() != Qt.MouseButton.LeftButton:
+            return
+        handle = self._handle_at(point) if self._selected_ids and not self._vertex_mode else None
+        if handle == "rotation":
+            box = self._selection_bounds()
+            if box:
+                pivot = Point((box[0] + box[1]) / 2, (box[2] + box[3]) / 2)
+                angle = degrees(atan2(point.y - pivot.y, point.x - pivot.x))
+                originals = {
+                    obj.id: (list(obj.vertices), obj.rotation) for obj in self.selected_objects()
+                }
+                self._rotate_data = (angle, pivot, originals)
+            return
+        if handle:
+            box = self._selection_bounds()
+            if box:
+                self._resize_data = (
+                    handle,
+                    box,
+                    {obj.id: list(obj.vertices) for obj in self.selected_objects()},
+                )
+            return
+        selected = self.model.find(self._selected_id or "")
+        if self._vertex_mode and selected and not selected.locked:
+            for index, vertex in enumerate(self._transformed_vertices(selected)):
+                if hypot(point.x - vertex.x, point.y - vertex.y) <= self._pick_tolerance() * 1.4:
+                    self._active_vertex = index
+                    self._vertex_data = (selected.id, index, list(selected.vertices))
+                    return
+        hit = self._hit_test(point)
+        if hit:
+            if self._tool == "bucket":
+                if not hit.is_closed_path:
+                    self.feedback.emit(
+                        "Não é possível preencher um caminho aberto — feche-o primeiro"
+                    )
+                    return
+                hit.fill_color = self.current_fill_color
+                hit.fill_enabled = True
+                self._set_selection([hit.id])
+                self.model_changed.emit()
+                return
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                ids = self.selected_object_ids()
+                ids.remove(hit.id) if hit.id in ids else ids.append(hit.id)
+                self._set_selection(ids)
+            elif hit.id not in self._selected_ids:
+                self._set_selection([hit.id])
+            if not hit.locked:
+                self._drag_data = (
+                    point,
+                    {obj.id: list(obj.vertices) for obj in self.selected_objects()},
+                )
             return
         if self._tool == "text":
             self.text_requested.emit(point.x, point.y)
@@ -478,6 +660,16 @@ class OpenGLCanvas(QOpenGLWidget):
             self._pending_points = [point]
             return
         if self._tool in {"polygon", "line_strip", "line_loop"}:
+            if (
+                len(self._pending_points) >= 3
+                and hypot(
+                    point.x - self._pending_points[0].x,
+                    point.y - self._pending_points[0].y,
+                )
+                <= self._pick_tolerance() * 1.5
+            ):
+                self._finish_pending(force_closed=True)
+                return
             if not self._pending_points or point != self._pending_points[-1]:
                 self._pending_points.append(point)
             self.update()
@@ -485,30 +677,38 @@ class OpenGLCanvas(QOpenGLWidget):
         if self._tool != "select":
             self._start = point
             return
-        selected = self.model.find(self._selected_id or "")
-        tolerance = self._pick_tolerance()
-        if selected and not selected.locked:
-            for index, vertex in enumerate(self._transformed_vertices(selected)):
-                if hypot(point.x - vertex.x, point.y - vertex.y) <= tolerance:
-                    self._vertex_data = (selected.id, index, list(selected.vertices))
-                    return
-            vertices = self._transformed_vertices(selected)
-            handle = Point(max(p.x for p in vertices), max(p.y for p in vertices))
-            if hypot(point.x - handle.x, point.y - handle.y) <= tolerance * 1.5:
-                self._resize_data = (selected.id, list(selected.vertices))
-                return
-        hit = self._hit_test(point)
-        self._selected_id = hit.id if hit else None
-        if hit:
-            self.object_selected.emit(hit.id)
-            if not hit.locked:
-                self._drag_data = (hit.id, point, list(hit.vertices))
+        self._set_selection([])
+        self._marquee_start = point
+        self._hover = point
+        self.update()
+
+    def _set_selection(self, object_ids: list[str]) -> None:
+        self._selected_ids = [object_id for object_id in object_ids if self.model.find(object_id)]
+        self._selected_id = self._selected_ids[-1] if self._selected_ids else None
+        if self._selected_id:
+            self.object_selected.emit(self._selected_id)
+        self.selection_changed.emit(self.selected_object_ids())
         self.update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         raw = self._screen_to_world(event.position())
-        point = self._screen_to_world(event.position(), snap=True)
+        point = self._screen_to_world(
+            event.position(),
+            snap=not bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier),
+        )
         self.cursor_position.emit(raw.x, raw.y)
+        if not any(
+            (
+                self._pan_start,
+                self._rotate_data,
+                self._vertex_data,
+                self._resize_data,
+                self._drag_data,
+                self._marquee_start,
+                self._start,
+            )
+        ):
+            self.mouseMoveEventCursor(raw)
         if self._tool == "pencil" and self._pending_points:
             distance = hypot(
                 point.x - self._pending_points[-1].x,
@@ -525,6 +725,25 @@ class OpenGLCanvas(QOpenGLWidget):
             self._pan_y = self._pan_origin[1] + delta.y() / max(1, self.height()) * (top - bottom)
             self.update()
             return
+        if self._rotate_data:
+            start_angle, pivot, originals = self._rotate_data
+            delta = degrees(atan2(raw.y - pivot.y, raw.x - pivot.x)) - start_angle
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                delta = round(delta / 15) * 15
+            from glsketch.domain.transforms import rotate_vertices
+
+            for object_id, (original, original_rotation) in originals.items():
+                obj = self.model.find(object_id)
+                if not obj:
+                    continue
+                original_center = center(original)
+                rotated_center = rotate_vertices([original_center], delta, pivot)[0]
+                dx, dy = rotated_center.x - original_center.x, rotated_center.y - original_center.y
+                obj.vertices = [Point(vertex.x + dx, vertex.y + dy) for vertex in original]
+                obj.rotation = original_rotation + delta
+            self.feedback.emit(f"Rotação: {delta:.1f}°")
+            self.update()
+            return
         if self._vertex_data:
             object_id, index, original = self._vertex_data
             obj = self.model.find(object_id)
@@ -534,38 +753,73 @@ class OpenGLCanvas(QOpenGLWidget):
                 self.update()
             return
         if self._resize_data:
-            object_id, original = self._resize_data
-            obj = self.model.find(object_id)
-            if obj:
-                left = min(vertex.x for vertex in original)
-                bottom = min(vertex.y for vertex in original)
-                width = max(vertex.x for vertex in original) - left
-                height = max(vertex.y for vertex in original) - bottom
-                scale_x = max(0.01, (point.x - left) / width) if width else 1.0
-                scale_y = max(0.01, (point.y - bottom) / height) if height else 1.0
-                obj.vertices = [
-                    Point(
-                        left + (vertex.x - left) * scale_x,
-                        bottom + (vertex.y - bottom) * scale_y,
-                    )
-                    for vertex in original
-                ]
-                self.update()
+            handle, original_box, originals = self._resize_data
+            left, right, bottom, top = original_box
+            if "left" in handle:
+                left = point.x
+            if "right" in handle:
+                right = point.x
+            if "bottom" in handle:
+                bottom = point.y
+            if "top" in handle:
+                top = point.y
+            if event.modifiers() & Qt.KeyboardModifier.AltModifier:
+                old_left, old_right, old_bottom, old_top = original_box
+                if "left" in handle:
+                    right = 2 * ((old_left + old_right) / 2) - left
+                if "right" in handle:
+                    left = 2 * ((old_left + old_right) / 2) - right
+                if "bottom" in handle:
+                    top = 2 * ((old_bottom + old_top) / 2) - bottom
+                if "top" in handle:
+                    bottom = 2 * ((old_bottom + old_top) / 2) - top
+            old_width, old_height = (
+                original_box[1] - original_box[0],
+                original_box[3] - original_box[2],
+            )
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and old_width and old_height:
+                ratio = old_width / old_height
+                if "center" not in handle and ("left" in handle or "right" in handle):
+                    new_height = abs(right - left) / ratio
+                    center_y = (bottom + top) / 2
+                    bottom, top = center_y - new_height / 2, center_y + new_height / 2
+                else:
+                    new_width = abs(top - bottom) * ratio
+                    center_x = (left + right) / 2
+                    left, right = center_x - new_width / 2, center_x + new_width / 2
+            scale_x = (right - left) / old_width if old_width else 1.0
+            scale_y = (top - bottom) / old_height if old_height else 1.0
+            for object_id, original in originals.items():
+                obj = self.model.find(object_id)
+                if obj:
+                    obj.vertices = [
+                        Point(
+                            left + (vertex.x - original_box[0]) * scale_x,
+                            bottom + (vertex.y - original_box[2]) * scale_y,
+                        )
+                        for vertex in original
+                    ]
+            self.update()
             return
         if self._drag_data:
-            object_id, start, original = self._drag_data
-            obj = self.model.find(object_id)
-            if obj:
-                dx, dy = point.x - start.x, point.y - start.y
-                obj.vertices = [Point(vertex.x + dx, vertex.y + dy) for vertex in original]
-                self.update()
+            start, originals = self._drag_data
+            dx, dy = point.x - start.x, point.y - start.y
+            for object_id, original in originals.items():
+                obj = self.model.find(object_id)
+                if obj:
+                    obj.vertices = [Point(vertex.x + dx, vertex.y + dy) for vertex in original]
+            self.update()
+            return
+        if self._marquee_start:
+            self._hover = raw
+            self.update()
             return
         if self._start is not None:
             self._hover = point
             self.update()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.MiddleButton:
+        if event.button() == Qt.MouseButton.MiddleButton or self._pan_start is not None:
             self._pan_start = None
             self.unsetCursor()
             return
@@ -602,25 +856,90 @@ class OpenGLCanvas(QOpenGLWidget):
             self._start = None
             self._hover = None
             return
-        changed = any((self._drag_data, self._resize_data, self._vertex_data))
-        self._drag_data = self._resize_data = self._vertex_data = None
+        if self._marquee_start and self._hover:
+            left, right, bottom, top = bounds([self._marquee_start, self._hover])
+            selected = []
+            for obj in self.model.objects:
+                obj_left, obj_right, obj_bottom, obj_top = bounds(self._transformed_vertices(obj))
+                if (
+                    obj_left >= left
+                    and obj_right <= right
+                    and obj_bottom >= bottom
+                    and obj_top <= top
+                ):
+                    selected.append(obj.id)
+            self._set_selection(selected)
+            self._marquee_start = None
+            self._hover = None
+            return
+        changed = any((self._drag_data, self._resize_data, self._rotate_data, self._vertex_data))
+        self._drag_data = self._resize_data = self._rotate_data = self._vertex_data = None
         if changed:
             self.model_changed.emit()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if self._tool in {"polygon", "line_strip", "line_loop"}:
             self._finish_pending()
+        else:
+            hit = self._hit_test(self._screen_to_world(event.position()))
+            if hit:
+                self._set_selection([hit.id])
+                self.enter_vertex_mode()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             self._finish_pending()
         elif event.key() == Qt.Key.Key_Escape:
+            if self._rotate_data:
+                for object_id, (vertices, rotation) in self._rotate_data[2].items():
+                    if obj := self.model.find(object_id):
+                        obj.vertices, obj.rotation = vertices, rotation
+            self._drag_data = self._resize_data = self._rotate_data = self._vertex_data = None
+            self._marquee_start = None
+            self._start = self._hover = None
             self._pending_points.clear()
+            self.exit_vertex_mode()
             self.update()
+        elif event.key() == Qt.Key.Key_Space:
+            self._space_down = True
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        elif event.key() == Qt.Key.Key_V and not event.isAutoRepeat():
+            self._temporary_tool = self._tool
+            self._tool = "select"
+        elif event.key() in {Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down}:
+            amount = 10.0 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0
+            dx = (
+                -amount
+                if event.key() == Qt.Key.Key_Left
+                else amount
+                if event.key() == Qt.Key.Key_Right
+                else 0.0
+            )
+            dy = (
+                -amount
+                if event.key() == Qt.Key.Key_Down
+                else amount
+                if event.key() == Qt.Key.Key_Up
+                else 0.0
+            )
+            for obj in self.selected_objects():
+                obj.vertices = [Point(point.x + dx, point.y + dy) for point in obj.vertices]
+            if self._selected_ids:
+                self.model_changed.emit()
         else:
             super().keyPressEvent(event)
 
-    def _finish_pending(self) -> None:
+    def keyReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Space:
+            self._space_down = False
+            self.unsetCursor()
+        elif event.key() == Qt.Key.Key_V and self._temporary_tool and not event.isAutoRepeat():
+            self._tool = self._temporary_tool
+            self._temporary_tool = None
+        else:
+            super().keyReleaseEvent(event)
+
+    def _finish_pending(self, *, force_closed: bool = False) -> None:
         minimum = 3 if self._tool == "polygon" else 2
         if len(self._pending_points) >= minimum:
             kind = {
@@ -628,6 +947,8 @@ class OpenGLCanvas(QOpenGLWidget):
                 "line_strip": ObjectKind.LINE_STRIP,
                 "line_loop": ObjectKind.LINE_LOOP,
             }[self._tool]
+            if force_closed and kind == ObjectKind.LINE_STRIP:
+                kind = ObjectKind.LINE_LOOP
             self.object_created.emit(SceneObject.create(kind, self._pending_points))
         self._pending_points = []
         self.update()
@@ -641,6 +962,29 @@ class OpenGLCanvas(QOpenGLWidget):
         self._pan_x += old_point.x - new_point.x
         self._pan_y += old_point.y - new_point.y
         self.update()
+
+    def mouseMoveEventCursor(self, point: Point) -> None:
+        """Update discoverability cursors; exposed separately for interaction tests."""
+        handle = self._handle_at(point)
+        cursors = {
+            "middle_left": Qt.CursorShape.SizeHorCursor,
+            "middle_right": Qt.CursorShape.SizeHorCursor,
+            "top_center": Qt.CursorShape.SizeVerCursor,
+            "bottom_center": Qt.CursorShape.SizeVerCursor,
+            "top_left": Qt.CursorShape.SizeFDiagCursor,
+            "bottom_right": Qt.CursorShape.SizeFDiagCursor,
+            "top_right": Qt.CursorShape.SizeBDiagCursor,
+            "bottom_left": Qt.CursorShape.SizeBDiagCursor,
+            "rotation": Qt.CursorShape.CrossCursor,
+        }
+        if handle:
+            self.setCursor(cursors[handle])
+        elif self._hit_test(point):
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.setCursor(
+                Qt.CursorShape.ArrowCursor if self._tool == "select" else Qt.CursorShape.CrossCursor
+            )
 
 
 CanvasView = OpenGLCanvas

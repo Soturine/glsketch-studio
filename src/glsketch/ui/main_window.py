@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import platform
 from pathlib import Path
 
+from PySide6 import __version__ as pyside_version
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
@@ -12,6 +14,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
@@ -20,8 +23,10 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QStyle,
+    QTabWidget,
     QToolBar,
     QVBoxLayout,
     QWidget,
@@ -31,6 +36,7 @@ from glsketch.codegen import ExportOptions, generate_code
 from glsketch.commands import SceneHistory
 from glsketch.domain.objects import Color, ObjectKind, Point, SceneObject
 from glsketch.domain.scene import ReferenceImage, Scene
+from glsketch.domain.transforms import bounds, center, flip_vertices, rotate_vertices
 from glsketch.persistence import load_project, save_project
 from glsketch.sync import ChangeOrigin, SynchronizationController
 from glsketch.templates import TEMPLATE_NAMES, create_template
@@ -72,6 +78,7 @@ class MainWindow(QMainWindow):
             lambda x, y: self.statusBar().showMessage(f"OpenGL: x={x:.2f}, y={y:.2f}")
         )
         self.canvas.text_requested.connect(self._add_text_at)
+        self.canvas.feedback.connect(lambda message: self.statusBar().showMessage(message, 5000))
 
         self.tools = QListWidget()
         self.tools.setObjectName("ToolPalette")
@@ -90,6 +97,7 @@ class MainWindow(QMainWindow):
             ("Linha contínua", "line_strip", "I"),
             ("Contorno", "line_loop", "O"),
             ("Texto", "text", "X"),
+            ("Balde", "bucket", "B"),
         ):
             self.tools.addItem(label)
             item = self.tools.item(self.tools.count() - 1)
@@ -112,7 +120,9 @@ class MainWindow(QMainWindow):
 
         self.layers = QListWidget()
         self.layers.setAccessibleName("Camadas do desenho")
+        self.layers.setDragDropMode(QListWidget.DragDropMode.InternalMove)
         self.layers.currentItemChanged.connect(self._layer_selected)
+        self.layers.model().rowsMoved.connect(self._layers_reordered)
         left = QWidget()
         left_layout = QVBoxLayout(left)
         welcome = QLabel(
@@ -144,13 +154,6 @@ class MainWindow(QMainWindow):
         self.code.cursorPositionChanged.connect(self._code_cursor_moved)
         self.diagnostics = QLabel("Sem problemas")
         self.diagnostics.setWordWrap(True)
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.addWidget(QLabel("Código OpenGL — gerado em tempo real"))
-        right_layout.addWidget(self.code, 1)
-        right_layout.addWidget(QLabel("Problemas"))
-        right_layout.addWidget(self.diagnostics)
-
         self.name_edit = QLineEdit()
         self.x_spin = self._spin()
         self.y_spin = self._spin()
@@ -205,15 +208,48 @@ class MainWindow(QMainWindow):
         form.addRow("Visível", self.visible_check)
         form.addRow("Bloqueado", self.locked_check)
 
-        center = QSplitter(Qt.Orientation.Vertical)
-        center.addWidget(self.canvas)
-        center.addWidget(self.properties)
-        center.setSizes([760, 120])
+        properties_scroll = QScrollArea()
+        properties_scroll.setWidgetResizable(True)
+        properties_scroll.setWidget(self.properties)
+        code_panel = QWidget()
+        code_layout = QVBoxLayout(code_panel)
+        code_layout.addWidget(QLabel("Código OpenGL — gerado em tempo real"))
+        code_layout.addWidget(self.code, 1)
+        code_layout.addWidget(QLabel("Problemas"))
+        code_layout.addWidget(self.diagnostics)
+        right = QTabWidget()
+        right.setAccessibleName("Inspetor e código")
+        right.addTab(properties_scroll, "Propriedades")
+        right.addTab(code_panel, "Código")
+
+        context_bar = QWidget()
+        context_bar.setObjectName("ContextBar")
+        context_layout = QHBoxLayout(context_bar)
+        context_layout.setContentsMargins(8, 4, 8, 4)
+        for text, slot in (
+            ("Grade", self.toggle_grid),
+            ("Snap", self.toggle_snap),
+            ("−", lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 / 1.2)),
+            ("100%", self.canvas.set_zoom_100),
+            ("+", lambda: self.canvas.set_zoom(self.canvas.zoom_percent() / 100 * 1.2)),
+            ("Girar 90°", lambda: self.rotate_selected(90)),
+            ("Espelhar H", lambda: self.flip_selected(True)),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(text)
+            button.clicked.connect(slot)
+            context_layout.addWidget(button)
+        context_layout.addStretch(1)
+        center = QWidget()
+        center_layout = QVBoxLayout(center)
+        center_layout.setContentsMargins(0, 0, 0, 0)
+        center_layout.addWidget(context_bar)
+        center_layout.addWidget(self.canvas, 1)
         root = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(left)
         root.addWidget(center)
         root.addWidget(right)
-        root.setSizes([220, 800, 450])
+        root.setSizes([220, 900, 330])
         self.setCentralWidget(root)
 
     @staticmethod
@@ -251,6 +287,32 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._action("Duplicar", self.duplicate, "Ctrl+D"))
         edit_menu.addAction(self._action("Excluir", self.delete_selected, "Delete"))
         edit_menu.addAction(self._action("Editar vértices…", self.edit_vertices))
+        edit_menu.addAction(self._action("Selecionar tudo", self.canvas.select_all, "Ctrl+A"))
+        transform_menu = edit_menu.addMenu("Transformar")
+        for text, slot in (
+            ("Girar 90° à direita", lambda: self.rotate_selected(90)),
+            ("Girar 90° à esquerda", lambda: self.rotate_selected(-90)),
+            ("Girar 180°", lambda: self.rotate_selected(180)),
+            ("Espelhar horizontal", lambda: self.flip_selected(True)),
+            ("Espelhar vertical", lambda: self.flip_selected(False)),
+            ("Fechar caminho", self.close_path),
+            ("Abrir caminho", self.open_path),
+        ):
+            transform_menu.addAction(self._action(text, slot))
+        align_menu = edit_menu.addMenu("Alinhar e distribuir")
+        for text, mode in (
+            ("Alinhar à esquerda", "left"),
+            ("Centralizar horizontalmente", "hcenter"),
+            ("Alinhar à direita", "right"),
+            ("Alinhar ao topo", "top"),
+            ("Centralizar verticalmente", "vcenter"),
+            ("Alinhar abaixo", "bottom"),
+            ("Distribuir horizontalmente", "distribute_h"),
+            ("Distribuir verticalmente", "distribute_v"),
+        ):
+            align_menu.addAction(
+                self._action(text, lambda _checked=False, mode=mode: self.align_selected(mode))
+            )
         insert_menu = self.menuBar().addMenu("&Inserir")
         insert_menu.addAction(self._action("Texto…", self.add_text))
         insert_menu.addAction(self._action("Imagem de referência…", self.add_reference_image))
@@ -264,6 +326,7 @@ class MainWindow(QMainWindow):
         layer_menu.addAction(self._action("Enviar ao fundo", lambda: self.move_layer(-100000)))
         view_menu = self.menuBar().addMenu("&Exibir")
         view_menu.addAction(self._action("Ajustar canvas", self.fit_canvas, "Ctrl+0"))
+        view_menu.addAction(self._action("Zoom 100%", self.canvas.set_zoom_100, "Ctrl+1"))
         view_menu.addAction(self._action("Alternar grade", self.toggle_grid))
         view_menu.addAction(self._action("Alternar snap", self.toggle_snap))
         toolbar = QToolBar("Principal")
@@ -281,7 +344,11 @@ class MainWindow(QMainWindow):
             self._actions[name].setIcon(self.style().standardIcon(standard_icon))
         for name in ("Novo", "Abrir…", "Salvar", "Exportar Python…", "Preview OpenGL"):
             toolbar.addAction(self._actions[name])
-        for row, key in enumerate(("V", "L", "R", "Q", "T", "E", "S", "F", "P", "I", "O", "X")):
+        help_menu = self.menuBar().addMenu("&Ajuda")
+        help_menu.addAction(self._action("Sobre o GLSketch Studio", self.about))
+        for row, key in enumerate(
+            ("V", "L", "R", "Q", "T", "E", "S", "F", "P", "I", "O", "X", "B")
+        ):
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(lambda row=row: self.tools.setCurrentRow(row))
             self._tool_shortcuts.append(shortcut)
@@ -289,6 +356,8 @@ class MainWindow(QMainWindow):
     def _add_object(self, obj: SceneObject) -> None:
         self.scene_model.add(obj)
         self._model_changed(select_id=obj.id)
+        if not self.canvas._keep_tool_active:
+            self.tools.setCurrentRow(0)
 
     def _model_changed(self, select_id: str | None = None, *, checkpoint: bool = True) -> None:
         self.dirty = True
@@ -436,6 +505,19 @@ class MainWindow(QMainWindow):
         if current:
             self.canvas.select_object(str(current.data(Qt.ItemDataRole.UserRole)))
 
+    def _layers_reordered(self, *_args) -> None:
+        ids_top_to_bottom = [
+            str(self.layers.item(row).data(Qt.ItemDataRole.UserRole))
+            for row in range(self.layers.count())
+        ]
+        lookup = {obj.id: obj for obj in self.scene_model.objects}
+        reordered = [
+            lookup[object_id] for object_id in reversed(ids_top_to_bottom) if object_id in lookup
+        ]
+        if reordered != self.scene_model.objects:
+            self.scene_model.objects = reordered
+            self._model_changed(self.canvas.selected_object_id())
+
     def _apply_properties(self) -> None:
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
         if not obj:
@@ -512,58 +594,49 @@ class MainWindow(QMainWindow):
         obj = self.scene_model.find(self.canvas.selected_object_id() or "")
         if not obj or not obj.vertices or obj.locked:
             return
-        current = "\n".join(f"{point.x:g}, {point.y:g}" for point in obj.vertices)
-        text, accepted = QInputDialog.getMultiLineText(
-            self,
-            "Editar vértices",
-            "Um vértice x, y por linha:",
-            current,
+        self.canvas.enter_vertex_mode()
+        self.statusBar().showMessage(
+            "Modo de vértices ativo — arraste os pontos; Esc para sair", 5000
         )
-        if not accepted:
-            return
-        try:
-            vertices = [
-                Point(*(float(value.strip()) for value in line.split(",", 1)))
-                for line in text.splitlines()
-                if line.strip()
-            ]
-        except (TypeError, ValueError):
-            QMessageBox.warning(self, "Vértices inválidos", "Use uma coordenada x, y por linha.")
-            return
-        if len(vertices) < (2 if obj.kind in {ObjectKind.LINE, ObjectKind.LINE_STRIP} else 1):
-            QMessageBox.warning(self, "Vértices insuficientes", "Adicione mais vértices.")
-            return
-        obj.vertices = vertices
-        self._model_changed(obj.id)
+        return
 
     def delete_selected(self) -> None:
-        object_id = self.canvas.selected_object_id()
-        if object_id:
-            self.scene_model.remove(object_id)
+        object_ids = self.canvas.selected_object_ids()
+        if object_ids:
+            for object_id in object_ids:
+                self.scene_model.remove(object_id)
+            self.canvas._set_selection([])
             self._model_changed()
 
     def duplicate(self) -> None:
-        obj = self.scene_model.find(self.canvas.selected_object_id() or "")
-        if obj:
-            copy = obj.duplicate()
-            self.scene_model.add(copy)
-            self._model_changed(copy.id)
+        copies = [obj.duplicate() for obj in self.canvas.selected_objects()]
+        if copies:
+            for copy in copies:
+                self.scene_model.add(copy)
+            self.canvas._set_selection([copy.id for copy in copies])
+            self._model_changed(copies[-1].id)
 
     def copy(self) -> None:
-        obj = self.scene_model.find(self.canvas.selected_object_id() or "")
-        if obj:
-            QApplication.clipboard().setText("GLSKETCH_OBJECT\n" + json.dumps(obj.to_dict()))
+        objects = self.canvas.selected_objects()
+        if objects:
+            QApplication.clipboard().setText(
+                "GLSKETCH_OBJECTS\n" + json.dumps([obj.to_dict() for obj in objects])
+            )
 
     def paste(self) -> None:
         text = QApplication.clipboard().text()
-        if not text.startswith("GLSKETCH_OBJECT\n"):
+        if not text.startswith(("GLSKETCH_OBJECT\n", "GLSKETCH_OBJECTS\n")):
             return
         try:
-            obj = SceneObject.from_dict(json.loads(text.split("\n", 1)[1])).duplicate()
+            raw = json.loads(text.split("\n", 1)[1])
+            items = raw if isinstance(raw, list) else [raw]
+            objects = [SceneObject.from_dict(item).duplicate() for item in items]
         except (ValueError, KeyError, json.JSONDecodeError):
             return
-        self.scene_model.add(obj)
-        self._model_changed(obj.id)
+        for obj in objects:
+            self.scene_model.add(obj)
+        self.canvas._set_selection([obj.id for obj in objects])
+        self._model_changed()
 
     def undo(self) -> None:
         state = self.history.undo()
@@ -653,6 +726,109 @@ class MainWindow(QMainWindow):
         )
         self.scene_model.move_layer(obj.id, target)
         self._model_changed(obj.id)
+
+    def rotate_selected(self, angle: float) -> None:
+        objects = self.canvas.selected_objects()
+        if not objects:
+            return
+        all_vertices = [point for obj in objects for point in obj.vertices]
+        pivot = center(all_vertices)
+        for obj in objects:
+            old_center = center(obj.vertices)
+            new_center = rotate_vertices([old_center], angle, pivot)[0]
+            dx, dy = new_center.x - old_center.x, new_center.y - old_center.y
+            obj.vertices = [Point(point.x + dx, point.y + dy) for point in obj.vertices]
+            obj.rotation = (obj.rotation + angle) % 360
+        self._model_changed()
+
+    def flip_selected(self, horizontal: bool) -> None:
+        objects = self.canvas.selected_objects()
+        if not objects:
+            return
+        pivot = center([point for obj in objects for point in obj.vertices])
+        for obj in objects:
+            obj.vertices = flip_vertices(obj.vertices, horizontal=horizontal, pivot=pivot)
+            if horizontal:
+                obj.rotation = -obj.rotation
+            else:
+                obj.rotation = 180 - obj.rotation
+        self._model_changed()
+
+    def close_path(self) -> None:
+        changed = [
+            obj for obj in self.canvas.selected_objects() if obj.kind == ObjectKind.LINE_STRIP
+        ]
+        for obj in changed:
+            obj.set_closed_path(True)
+        if changed:
+            self._model_changed()
+
+    def open_path(self) -> None:
+        changed = [
+            obj for obj in self.canvas.selected_objects() if obj.kind == ObjectKind.LINE_LOOP
+        ]
+        for obj in changed:
+            obj.set_closed_path(False)
+        if changed:
+            self._model_changed()
+
+    def align_selected(self, mode: str) -> None:
+        objects = self.canvas.selected_objects()
+        if len(objects) < 2:
+            return
+        object_bounds = {obj.id: bounds(obj.vertices) for obj in objects}
+        combined = bounds([point for obj in objects for point in obj.vertices])
+        if mode.startswith("distribute") and len(objects) >= 3:
+            horizontal = mode.endswith("h")
+            ordered = sorted(
+                objects,
+                key=lambda obj: center(obj.vertices).x if horizontal else center(obj.vertices).y,
+            )
+            first = center(ordered[0].vertices)
+            last = center(ordered[-1].vertices)
+            span = (last.x - first.x) if horizontal else (last.y - first.y)
+            for index, obj in enumerate(ordered[1:-1], start=1):
+                target = (first.x if horizontal else first.y) + span * index / (len(ordered) - 1)
+                current = center(obj.vertices).x if horizontal else center(obj.vertices).y
+                dx, dy = (target - current, 0.0) if horizontal else (0.0, target - current)
+                obj.vertices = [Point(point.x + dx, point.y + dy) for point in obj.vertices]
+        else:
+            for obj in objects:
+                left, right, bottom, top = object_bounds[obj.id]
+                dx = (
+                    combined[0] - left
+                    if mode == "left"
+                    else combined[1] - right
+                    if mode == "right"
+                    else (combined[0] + combined[1] - left - right) / 2
+                    if mode == "hcenter"
+                    else 0.0
+                )
+                dy = (
+                    combined[3] - top
+                    if mode == "top"
+                    else combined[2] - bottom
+                    if mode == "bottom"
+                    else (combined[2] + combined[3] - bottom - top) / 2
+                    if mode == "vcenter"
+                    else 0.0
+                )
+                obj.vertices = [Point(point.x + dx, point.y + dy) for point in obj.vertices]
+        self._model_changed()
+
+    def about(self) -> None:
+        from glsketch import __version__
+
+        QMessageBox.about(
+            self,
+            "Sobre o GLSketch Studio",
+            "GLSketch Studio\n"
+            f"Versão {__version__}\n"
+            "Renderer: QOpenGLWidget + PyOpenGL\n"
+            f"Python {platform.python_version()}\n"
+            f"Qt/PySide {pyside_version}\n"
+            "github.com/Soturine/glsketch-studio",
+        )
 
     def toggle_grid(self) -> None:
         self.scene_model.canvas.show_grid = not self.scene_model.canvas.show_grid
