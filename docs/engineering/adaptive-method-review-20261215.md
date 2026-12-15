@@ -20,3 +20,7 @@ Before material discovery, development, audit, correction or promotion inspect a
 ## Research leads (recheck at adoption)
 - https://standards.ieee.org/ieee/29119-4/7500/
 - https://www.w3.org/WAI/test-evaluate/
+
+## Worked geometry and editor qualification (NOT_RUN)
+
+Locate the AST parser, scene model, command history and exporter before adding checks. Construct an original triangle with known coordinates and one reversible transform; compare actual scene geometry with independently computed coordinates using declared numerical tolerance, then undo/redo and export/reimport. Equivalent Python source or valid UI layout need not match strings/pixels; a malicious/invalid input must never execute and must preserve the last valid scene according to contract. Distinguish parser validation from off-screen renderer, native driver and user interaction. Compare characterization of current code with minimal fix and alternative data representation only if useful; no forced rewrite. Record revision, driver, sample scene hash, coordinate deviations, actual artifact and task completion, with unsupported platforms NOT_RUN. [NASA V&V](https://www.nasa.gov/reference/5-0-product-realization/), [W3C evaluation](https://www.w3.org/WAI/test-evaluate/).
